@@ -449,7 +449,7 @@ class GiftTracker {
         // Sum up prices of assigned gifts
         return this.gifts
             .filter(g => assignedGiftIds.includes(g.id))
-            .reduce((sum, g) => sum + (g.price || 0), 0);
+            .reduce((sum, g) => sum + this.getGiftCostForPerson(g, eventId, personName), 0);
     }
 
     filterGiftsBySearch(gifts, searchText) { 
@@ -701,6 +701,9 @@ class GiftTracker {
             + '<input type="text" id="fullEditUrl" value="' + (g.url || '').replace(/"/g, '&quot;') + '" placeholder="URL" style="width: 100%; padding: 10px; margin-bottom: 12px; border: 1px solid #DFE6E9; border-radius: 6px; font-size: 14px; box-sizing: border-box;">'
             + '<label style="display: block; margin-bottom: 4px; color: #636E72; font-size: 12px;">Notes</label>'
             + '<textarea id="fullEditNotes" rows="2" placeholder="Notes" style="width: 100%; padding: 10px; margin-bottom: 12px; border: 1px solid #DFE6E9; border-radius: 6px; font-size: 14px; box-sizing: border-box;">' + (g.notes || '') + '</textarea>'
+            + '<label style="display: block; margin-bottom: 4px; color: #636E72; font-size: 12px;">Split cost across people / events</label>'
+            + '<div id="fullEditSplits">' + (g.splits || []).map(sp => this.buildSplitRow(sp)).join('') + '</div>'
+            + '<div style="display: flex; gap: 8px; margin-bottom: 12px;"><button type="button" onclick="window.app.addSplitRow()" style="padding: 6px 12px; border: 1px solid #DFE6E9; border-radius: 6px; background: white; font-size: 12px; cursor: pointer;">+ Add person / event</button><button type="button" onclick="window.app.splitEvenly()" style="padding: 6px 12px; border: 1px solid #DFE6E9; border-radius: 6px; background: white; font-size: 12px; cursor: pointer;">Split evenly</button></div>'
             + '<label style="display: block; margin-bottom: 4px; color: #636E72; font-size: 12px;">Status</label>'
             + '<select id="fullEditStatus" style="width: 100%; padding: 10px; margin-bottom: 4px; border: 1px solid #DFE6E9; border-radius: 6px; font-size: 14px; box-sizing: border-box;">' + statuses.map(s => '<option value="' + s + '"' + (s === g.status ? ' selected' : '') + '>' + s.charAt(0).toUpperCase() + s.slice(1) + '</option>').join('') + '</select>'
             + '</div>';
@@ -723,17 +726,80 @@ class GiftTracker {
         });
     }
 
+    buildSplitRow(sp) {
+        sp = sp || {};
+        const evOpts = '<option value="">Event</option>' + this.getSortedEvents().map(e => '<option value="' + e.id + '"' + (sp.eventId === e.id ? ' selected' : '') + '>' + e.name + '</option>').join('');
+        const pOpts = '<option value="">Person</option>' + this.getGiftablePeople().map(pp => '<option value="' + pp.fullName.replace(/"/g, '&quot;') + '"' + (sp.personName === pp.fullName ? ' selected' : '') + '>' + pp.fullName + '</option>').join('');
+        const st = 'padding: 8px; border: 1px solid #DFE6E9; border-radius: 6px; font-size: 13px; box-sizing: border-box; min-width: 0;';
+        return '<div data-split-row style="display: flex; gap: 6px; margin-bottom: 6px; align-items: center;"><select data-split-event style="flex: 1; ' + st + '">' + evOpts + '</select><select data-split-person style="flex: 1; ' + st + '">' + pOpts + '</select><input data-split-amount type="number" step="0.01" placeholder="£" value="' + (sp.amount !== undefined ? sp.amount : '') + '" style="width: 64px; ' + st + '"><button type="button" onclick="this.closest(\'[data-split-row]\').remove()" style="border: none; background: none; cursor: pointer; color: #636E72; font-size: 16px;">&times;</button></div>';
+    }
+    addSplitRow() {
+        const c = document.getElementById('fullEditSplits');
+        if (c) c.insertAdjacentHTML('beforeend', this.buildSplitRow({}));
+    }
+    splitEvenly() {
+        const rows = document.querySelectorAll('#fullEditSplits [data-split-row]');
+        if (!rows.length) return;
+        const price = parseFloat(document.getElementById('fullEditPrice').value) || 0;
+        const each = Math.floor(price / rows.length * 100) / 100;
+        let left = Math.round((price - each * rows.length) * 100) / 100;
+        rows.forEach((r, i) => { r.querySelector('[data-split-amount]').value = (i === 0 ? each + left : each).toFixed(2); });
+    }
+    applyGiftSplits(g, rows) {
+        // clear all existing event links for this gift, then rebuild from the split rows
+        this.events.forEach(ev => {
+            if (ev.giftAssignments) ev.giftAssignments = ev.giftAssignments.filter(ga => ga.giftId !== g.id);
+            if (ev.giftIds) ev.giftIds = ev.giftIds.filter(id => id !== g.id);
+        });
+        if (rows.length === 0) {
+            delete g.splits;
+            const ev = g.eventId && this.events.find(x => x.id === g.eventId);
+            if (ev && g.personName) {
+                ev.giftAssignments = ev.giftAssignments || []; ev.giftIds = ev.giftIds || [];
+                ev.giftAssignments.push({giftId: g.id, personName: g.personName});
+                ev.giftIds.push(g.id);
+            }
+            return;
+        }
+        g.splits = rows;
+        g.eventId = rows[0].eventId;
+        g.personName = rows[0].personName;
+        rows.forEach(sp => {
+            const ev = this.events.find(x => x.id === sp.eventId);
+            if (!ev) return;
+            if (!ev.people) ev.people = [];
+            if (!ev.people.find(pp => pp.name === sp.personName)) ev.people.push({name: sp.personName, budget: 0});
+            if (!ev.giftAssignments) ev.giftAssignments = [];
+            if (!ev.giftAssignments.find(ga => ga.giftId === g.id && ga.personName === sp.personName)) ev.giftAssignments.push({giftId: g.id, personName: sp.personName});
+            if (!ev.giftIds) ev.giftIds = [];
+            if (!ev.giftIds.includes(g.id)) ev.giftIds.push(g.id);
+        });
+    }
     saveGiftFullEdit(gid, expandedEventId) {
         const nameEl = document.getElementById('fullEditName');
         if (!nameEl || !nameEl.value.trim()) { alert('Enter a gift name'); return; }
+        const newPrice = parseFloat(document.getElementById('fullEditPrice').value) || 0;
+        const rows = [];
+        document.querySelectorAll('#fullEditSplits [data-split-row]').forEach(r => {
+            const eventId = parseInt(r.querySelector('[data-split-event]').value) || null;
+            const personName = r.querySelector('[data-split-person]').value;
+            const amount = parseFloat(r.querySelector('[data-split-amount]').value) || 0;
+            if (eventId && personName) rows.push({ eventId, personName, amount });
+        });
+        if (rows.length) {
+            const sum = rows.reduce((a, r) => a + r.amount, 0);
+            if (Math.abs(sum - newPrice) > 0.01) { alert('Split amounts (£' + sum.toFixed(2) + ') must add up to the price (£' + newPrice.toFixed(2) + ')'); return; }
+        }
         this.updateGift(gid, {
             giftName: nameEl.value.trim(),
-            price: parseFloat(document.getElementById('fullEditPrice').value) || 0,
+            price: newPrice,
             shop: document.getElementById('fullEditShop').value,
             url: document.getElementById('fullEditUrl').value,
             notes: document.getElementById('fullEditNotes').value,
             status: document.getElementById('fullEditStatus').value
         });
+        const gg = this.gifts.find(x => x.id === gid);
+        if (gg && (rows.length || (gg.splits && gg.splits.length))) { this.applyGiftSplits(gg, rows); this.saveData(); }
         this.expandedEvent = expandedEventId;
         const overlay = document.querySelector('[data-modal-overlay]');
         if (overlay) overlay.remove();
@@ -807,7 +873,7 @@ class GiftTracker {
         }
     }
     getBudgetStatus(e) {
-        const spent = this.getGiftsForEvent(e.id).reduce((s, g) => s + g.price, 0);
+        const spent = this.getEventSpent(e.id);
         const budget = e.totalBudget || 0;
         if (budget === 0) return '';
         if (spent === 0) return '<span style="background-color: var(--color-secondary); color: var(--color-text); padding: 2px 8px; border-radius: 4px; font-size: 12px;">No spending</span>';
@@ -845,9 +911,9 @@ class GiftTracker {
             const b = this.getPersonBudgetInEvent(e, p);
             if (b > 0) { const left = b - this.getSpentPerPersonInEvent(e.id, p.name); if (left >= b * 0.1) remaining += left; }
         });
-        const spentTotal = gifts.reduce((s, g) => s + (g.price || 0), 0);
+        const spentTotal = this.getEventSpent(e.id);
         const byCount = spentTotal === 0;
-        const weight = g => byCount ? 1 : (g.price || 0);
+        const weight = g => byCount ? 1 : this.getGiftCostInEvent(g, e.id);
         const total = (byCount ? gifts.length : spentTotal) + (byCount ? 0 : remaining);
         if (total === 0) return '';
         const segments = statusOrder.map(s => {
@@ -969,7 +1035,7 @@ class GiftTracker {
             Object.assign(g, updates);
             
             // If the event changed, update the event's giftAssignments
-            if (oldEventId !== newEventId) {
+            if ('eventId' in updates && oldEventId !== newEventId) {
                 // Remove from old event if it existed
                 if (oldEventId) {
                     const oldEvent = this.events.find(e => e.id === oldEventId);
@@ -1008,7 +1074,16 @@ class GiftTracker {
     deleteGift(id) { this.gifts = this.gifts.filter(g => g.id !== id); this.events.forEach(e => { if (e.giftIds) e.giftIds = e.giftIds.filter(gid => gid !== id); }); this.saveData(); this.render(); }
     expandGift(id) { this.expandedGift = this.expandedGift === id ? null : id; this.editingGift = null; this.render(); }
     toggleEditGift(id) { this.editingGift = this.editingGift === id ? null : id; this.render(); }
-    getGiftsForEvent(eid) { return this.gifts.filter(g => g.eventId === eid); }
+    getGiftsForEvent(eid) { return this.gifts.filter(g => g.eventId === eid || (g.splits && g.splits.some(sp => sp.eventId === eid))); }
+    getGiftCostInEvent(g, eid) {
+        if (g.splits && g.splits.length) return g.splits.filter(sp => sp.eventId === eid).reduce((a, sp) => a + (sp.amount || 0), 0);
+        return g.price || 0;
+    }
+    getGiftCostForPerson(g, eid, personName) {
+        if (g.splits && g.splits.length) return g.splits.filter(sp => sp.eventId === eid && sp.personName === personName).reduce((a, sp) => a + (sp.amount || 0), 0);
+        return g.price || 0;
+    }
+    getEventSpent(eid) { return this.getGiftsForEvent(eid).reduce((a, g) => a + this.getGiftCostInEvent(g, eid), 0); }
     getGiftsForPerson(name) { return this.gifts.filter(g => g.personName === name); }
     getGiftsForEventAndPerson(eid, name) { return this.gifts.filter(g => g.eventId === eid && g.personName === name); }
     getReceivedGiftsForEvent(eid) { return this.receivedGifts.filter(g => g.eventId === eid); }
@@ -1311,7 +1386,7 @@ class GiftTracker {
                     const [dB, mB, yB] = b.date.split('-');
                     return new Date(parseInt(yA), parseInt(mA) - 1, parseInt(dA)) - new Date(parseInt(yB), parseInt(mB) - 1, parseInt(dB));
                 }) : [];
-                html += '<div class="mt-3 pt-3 border-t" style="border-color: var(--color-border);"><input type="text" id="eg_name_' + g.id + '" value="' + g.giftName + '" placeholder="Gift name" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><select id="eg_person_' + g.id + '" onchange="window.app.render()" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="">Select Person (optional)</option>' + this.getGiftablePeople().map(p => '<option value="' + p.fullName + '"' + (g.personName === p.fullName ? ' selected' : '') + '>' + p.fullName + '</option>').join('') + '</select>' + (editPersonName ? '<select id="eg_event_' + g.id + '" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="">Select Event (optional)</option>' + editPersonEvents.map(e => '<option value="' + e.id + '"' + (g.eventId === e.id ? ' selected' : '') + '>' + e.name + '</option>').join('') + '</select>' : '') + '<input type="number" id="eg_price_' + g.id + '" value="' + g.price + '" placeholder="Price" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><input type="text" id="eg_url_' + g.id + '" value="' + g.url + '" placeholder="URL" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><div class="flex gap-2 mb-2"><select id="eg_shop_' + g.id + '" class="flex-1 p-2 rounded border" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="">Select Shop</option>' + this.shops.map(s => '<option value="' + s + '"' + (g.shop === s ? ' selected' : '') + '>' + s + '</option>').join('') + '</select><button onclick="const shop = prompt(\'Enter new shop name:\'); if(shop) window.app.addShop(shop)" class="px-3 py-2 rounded text-white" style="background-color: var(--color-primary); color: var(--color-primary-text);">+</button></div><textarea id="eg_notes_' + g.id + '" placeholder="Notes" class="w-full p-2 rounded border mb-2" rows="2" style="background-color: var(--color-surface); border-color: var(--color-border);">' + g.notes + '</textarea><select id="eg_status_' + g.id + '" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><option value="idea"' + (g.status === 'idea' ? ' selected' : '') + '>Idea</option><option value="planned"' + (g.status === 'planned' ? ' selected' : '') + '>Planned</option><option value="bought"' + (g.status === 'bought' ? ' selected' : '') + '>Bought</option><option value="wrapped"' + (g.status === 'wrapped' ? ' selected' : '') + '>Wrapped</option><option value="gifted"' + (g.status === 'gifted' ? ' selected' : '') + '>Gifted</option></select><button onclick="const eventEl = document.getElementById(\'eg_event_' + g.id + '\'); window.app.updateGift(' + g.id + ', {giftName: document.getElementById(\'eg_name_' + g.id + '\').value, personName: document.getElementById(\'eg_person_' + g.id + '\').value, eventId: eventEl ? parseInt(eventEl.value) || null : null, price: parseFloat(document.getElementById(\'eg_price_' + g.id + '\').value) || 0, url: document.getElementById(\'eg_url_' + g.id + '\').value, shop: document.getElementById(\'eg_shop_' + g.id + '\').value, notes: document.getElementById(\'eg_notes_' + g.id + '\').value, status: document.getElementById(\'eg_status_' + g.id + '\').value}); window.app.editingGift = null; window.app.render();" class="px-4 py-2 rounded text-white mr-2" style="background-color: var(--color-primary); color: var(--color-primary-text);">Save</button><button onclick="window.app.toggleEditGift(' + g.id + ')" class="px-4 py-2 rounded" style="background-color: var(--color-secondary); color: var(--color-text);">Cancel</button></div>';
+                html += '<div class="mt-3 pt-3 border-t" style="border-color: var(--color-border);"><input type="text" id="eg_name_' + g.id + '" value="' + g.giftName + '" placeholder="Gift name" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><select id="eg_person_' + g.id + '" onchange="window.app.render()" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="">Select Person (optional)</option>' + this.getGiftablePeople().map(p => '<option value="' + p.fullName + '"' + (g.personName === p.fullName ? ' selected' : '') + '>' + p.fullName + '</option>').join('') + '</select>' + (editPersonName ? '<select id="eg_event_' + g.id + '" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="">Select Event (optional)</option>' + editPersonEvents.map(e => '<option value="' + e.id + '"' + (g.eventId === e.id ? ' selected' : '') + '>' + e.name + '</option>').join('') + '</select>' : '') + '<input type="number" id="eg_price_' + g.id + '" value="' + g.price + '" placeholder="Price" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><input type="text" id="eg_url_' + g.id + '" value="' + g.url + '" placeholder="URL" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><div class="flex gap-2 mb-2"><select id="eg_shop_' + g.id + '" class="flex-1 p-2 rounded border" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="">Select Shop</option>' + this.shops.map(s => '<option value="' + s + '"' + (g.shop === s ? ' selected' : '') + '>' + s + '</option>').join('') + '</select><button onclick="const shop = prompt(\'Enter new shop name:\'); if(shop) window.app.addShop(shop)" class="px-3 py-2 rounded text-white" style="background-color: var(--color-primary); color: var(--color-primary-text);">+</button></div><textarea id="eg_notes_' + g.id + '" placeholder="Notes" class="w-full p-2 rounded border mb-2" rows="2" style="background-color: var(--color-surface); border-color: var(--color-border);">' + g.notes + '</textarea><select id="eg_status_' + g.id + '" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><option value="idea"' + (g.status === 'idea' ? ' selected' : '') + '>Idea</option><option value="planned"' + (g.status === 'planned' ? ' selected' : '') + '>Planned</option><option value="bought"' + (g.status === 'bought' ? ' selected' : '') + '>Bought</option><option value="wrapped"' + (g.status === 'wrapped' ? ' selected' : '') + '>Wrapped</option><option value="gifted"' + (g.status === 'gifted' ? ' selected' : '') + '>Gifted</option></select><button onclick="const eventEl = document.getElementById(\'eg_event_' + g.id + '\'); window.app.updateGift(' + g.id + ', {giftName: document.getElementById(\'eg_name_' + g.id + '\').value, personName: document.getElementById(\'eg_person_' + g.id + '\').value, eventId: eventEl ? parseInt(eventEl.value) || null : null, price: parseFloat(document.getElementById(\'eg_price_' + g.id + '\').value) || 0, url: document.getElementById(\'eg_url_' + g.id + '\').value, shop: document.getElementById(\'eg_shop_' + g.id + '\').value, notes: document.getElementById(\'eg_notes_' + g.id + '\').value, status: document.getElementById(\'eg_status_' + g.id + '\').value}); window.app.editingGift = null; window.app.render();" class="px-4 py-2 rounded text-white mr-2" style="background-color: var(--color-primary); color: var(--color-primary-text);">Save</button><button onclick="window.app.toggleEditGift(' + g.id + ')" class="px-4 py-2 rounded mr-2" style="background-color: var(--color-secondary); color: var(--color-text);">Cancel</button><button onclick="window.app.editGiftStatus(' + g.id + ')" class="px-4 py-2 rounded" style="background-color: var(--color-secondary); color: var(--color-primary);">Split cost</button></div>';
             } else {
                 html += '<div class="mt-3 pt-3 border-t" style="border-color: var(--color-border);"><div class="p-2 rounded mb-2 border" style="background-color: var(--color-secondary); border-color: var(--color-border);"><p class="text-xs" style="color: var(--color-text-muted);">Event</p><p style="color: var(--color-text);">' + (event ? event.name : 'No event') + '</p></div>';
                 if (g.url) {
@@ -1549,7 +1624,7 @@ class GiftTracker {
             let runningTotal = 0;
             content += '<table style="width: 100%; border-collapse: collapse; color: #2D3436;"><tr style="background-color: #F5F6FA; border-bottom: 2px solid #DFE6E9;"><th style="padding: 8px; text-align: left;">' + label + '</th><th style="padding: 8px; text-align: center;">Household Spend</th></tr>';
             events.forEach(e => {
-                const spent = this.getGiftsForEvent(e.id).reduce((s, g) => s + g.price, 0);
+                const spent = this.getEventSpent(e.id);
                 runningTotal += spent;
                 content += '<tr style="border-bottom: 1px solid #DFE6E9;"><td style="padding: 8px;">' + e.name + '</td><td style="padding: 8px; text-align: center;">£' + spent.toFixed(2) + '</td></tr>';
             });
@@ -1597,9 +1672,9 @@ class GiftTracker {
         const totalBudgeted = events.reduce((s, e) => s + (e.totalBudget || 0), 0);
 
         const birthdayEvents = events.filter(e => e.type === 'birthday');
-        const avgBday = birthdayEvents.length ? (birthdayEvents.reduce((s, e) => s + this.getGiftsForEvent(e.id).reduce((s2, g) => s2 + g.price, 0), 0) / birthdayEvents.length).toFixed(2) : 0;
+        const avgBday = birthdayEvents.length ? (birthdayEvents.reduce((s, e) => s + this.getEventSpent(e.id), 0) / birthdayEvents.length).toFixed(2) : 0;
         const christmasEvents = events.filter(e => e.type === 'christmas');
-        const avgXmas = christmasEvents.length ? (christmasEvents.reduce((s, e) => s + this.getGiftsForEvent(e.id).reduce((s2, g) => s2 + g.price, 0), 0) / christmasEvents.length).toFixed(2) : 0;
+        const avgXmas = christmasEvents.length ? (christmasEvents.reduce((s, e) => s + this.getEventSpent(e.id), 0) / christmasEvents.length).toFixed(2) : 0;
 
         const order = ['idea', 'planned', 'bought', 'wrapped', 'gifted'];
         const counts = {}; order.forEach(s => { counts[s] = 0; });
@@ -1629,7 +1704,7 @@ class GiftTracker {
 
         let budgetWithin = 0, budgetOver = 0, budgetNoSpend = 0, noBudgetSet = 0;
         events.forEach(e => {
-            const spent = this.getGiftsForEvent(e.id).reduce((s, g) => s + g.price, 0);
+            const spent = this.getEventSpent(e.id);
             const budget = e.totalBudget || 0;
             if (budget === 0) { noBudgetSet++; return; }
             if (spent === 0) budgetNoSpend++;
@@ -2182,7 +2257,7 @@ class GiftTracker {
 
         if (upcoming.length > 0) {
             const upcomingBudgeted = upcoming.reduce((s, e) => s + (e.totalBudget || 0), 0);
-            const upcomingSpent = upcoming.reduce((s, e) => s + this.getGiftsForEvent(e.id).reduce((s2, g) => s2 + g.price, 0), 0);
+            const upcomingSpent = upcoming.reduce((s, e) => s + this.getEventSpent(e.id), 0);
             const overBudget = upcomingBudgeted > 0 && upcomingSpent > upcomingBudgeted;
             html += '<p class="text-xs font-bold mb-2" style="color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.04em;">Upcoming Spend</p>';
             html += '<div class="mb-6 p-4 rounded-lg" style="background-color: var(--color-surface); box-shadow: 0 1px 2px rgba(16,24,40,0.06);"><div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: ' + (upcomingBudgeted > 0 ? '10px' : '0') + ';"><div><p style="color: var(--color-text-muted); font-size: 12px; margin: 0;">Budgeted for next ' + this.homeDaysAhead + ' days</p><p style="color: var(--color-text); font-size: 28px; font-weight: 800; margin: 4px 0 0 0;">£' + upcomingBudgeted.toFixed(2) + '</p></div><div style="text-align: right;"><p style="color: var(--color-text-muted); font-size: 12px; margin: 0;">Spent so far</p><p style="color: ' + (overBudget ? 'var(--color-error)' : 'var(--color-text)') + '; font-size: 16px; font-weight: 700; margin: 4px 0 0 0;">£' + upcomingSpent.toFixed(2) + '</p></div></div>';
@@ -2310,7 +2385,7 @@ class GiftTracker {
             eventsByMonth[month].forEach(e => {
                 const isExp = this.expandedEvent === e.id;
                 const egifts = this.getGiftsForEvent(e.id);
-                const spent = egifts.reduce((s, g) => s + g.price, 0);
+                const spent = this.getEventSpent(e.id);
                 const budgetStatus = this.getBudgetStatus(e);
                 const person = e.personId ? this.people.find(p => p.id === e.personId) : null;
                 const isMessageOnly = person && person.messageOnly;
@@ -2374,7 +2449,7 @@ class GiftTracker {
                                 const personSpent = this.getSpentPerPersonInEvent(e.id, p.name);
                                 const personRemaining = personBudget - personSpent;
                                 const personBudgetDisplay = personBudget === 0 ? 'No budget' : 'Budget £' + personBudget.toFixed(2) + ' | Spent £' + personSpent.toFixed(2) + (personRemaining < 0 ? ' | <span style="color: var(--color-error);">Over £' + Math.abs(personRemaining).toFixed(2) + '</span>' : ' | Remaining £' + personRemaining.toFixed(2));
-                                html += '<div style="margin-bottom: 12px;"><div class="mb-2 swipe-item" data-swipe-item style="position: relative;"><div class="swipe-item-content" style="position: relative; display: flex; align-items: flex-start; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--color-border);"><div style="flex: 1; min-width: 0;"><p style="color: var(--color-text); font-size: 14px; margin: 0; font-weight: 500;">' + p.name + '</p><p style="color: var(--color-text-muted); font-size: 11px; margin: 2px 0 0 0;">' + personBudgetDisplay + ' | <span onclick="window.app.togglePersonFinished(' + e.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\')" style="cursor: pointer; text-decoration: underline; color: ' + (p.finished ? 'var(--color-success)' : 'var(--color-text-muted)') + ';">' + (p.finished ? 'Finished' : 'Mark finished') + '</span></p>' + (assignedGifts.length > 0 ? assignedGifts.map((g, gidx) => '<div class="swipe-item" data-swipe-item style="position: relative; margin-top: 4px;"><div class="swipe-item-content" style="display: flex; justify-content: space-between; align-items: center; padding: 4px; background-color: var(--color-secondary); border-radius: 3px;"><span style="color: var(--color-text); font-size: 12px;">' + g.giftName + ' (£' + g.price.toFixed(2) + ') - ' + g.status + '</span></div><div class="swipe-edit" onclick="window.app.editGiftStatus(' + g.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\', ' + e.id + ')">Edit</div><div class="swipe-delete" onclick="window.app.removeGiftFromEvent(' + e.id + ', ' + g.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\')">Delete</div></div>').join('') : '<p style="color: var(--color-text-muted); font-size: 12px; margin: 4px 0 0 0;">No gifts assigned</p>') + '</div><button onclick="const dropdown = document.getElementById(\'gift_dropdown_' + e.id + '_' + idx + '\'); if(dropdown) { dropdown.style.display = dropdown.style.display === \'none\' ? \'block\' : \'none\'; }" style="background-color: var(--color-accent); color: white; border: none; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 16px; font-weight: bold; margin-left: 8px; flex-shrink: 0; margin-top: 0;">+</button></div><div class="swipe-edit" onclick="window.app.editPersonBudgetInEvent(' + e.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\')">Edit</div>' + (e.type !== 'birthday' ? '<div class="swipe-delete" onclick="window.app.removePersonFromEvent(' + e.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\')">Delete</div>' : '') + '</div></div>';
+                                html += '<div style="margin-bottom: 12px;"><div class="mb-2 swipe-item" data-swipe-item style="position: relative;"><div class="swipe-item-content" style="position: relative; display: flex; align-items: flex-start; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--color-border);"><div style="flex: 1; min-width: 0;"><p style="color: var(--color-text); font-size: 14px; margin: 0; font-weight: 500;">' + p.name + '</p><p style="color: var(--color-text-muted); font-size: 11px; margin: 2px 0 0 0;">' + personBudgetDisplay + ' | <span onclick="window.app.togglePersonFinished(' + e.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\')" style="cursor: pointer; text-decoration: underline; color: ' + (p.finished ? 'var(--color-success)' : 'var(--color-text-muted)') + ';">' + (p.finished ? 'Finished' : 'Mark finished') + '</span></p>' + (assignedGifts.length > 0 ? assignedGifts.map((g, gidx) => '<div class="swipe-item" data-swipe-item style="position: relative; margin-top: 4px;"><div class="swipe-item-content" style="display: flex; justify-content: space-between; align-items: center; padding: 4px; background-color: var(--color-secondary); border-radius: 3px;"><span style="color: var(--color-text); font-size: 12px;">' + g.giftName + ' (£' + this.getGiftCostForPerson(g, e.id, p.name).toFixed(2) + (g.splits && g.splits.length ? ' share of £' + g.price.toFixed(2) : '') + ') - ' + g.status + '</span></div><div class="swipe-edit" onclick="window.app.editGiftStatus(' + g.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\', ' + e.id + ')">Edit</div><div class="swipe-delete" onclick="window.app.removeGiftFromEvent(' + e.id + ', ' + g.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\')">Delete</div></div>').join('') : '<p style="color: var(--color-text-muted); font-size: 12px; margin: 4px 0 0 0;">No gifts assigned</p>') + '</div><button onclick="const dropdown = document.getElementById(\'gift_dropdown_' + e.id + '_' + idx + '\'); if(dropdown) { dropdown.style.display = dropdown.style.display === \'none\' ? \'block\' : \'none\'; }" style="background-color: var(--color-accent); color: white; border: none; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 16px; font-weight: bold; margin-left: 8px; flex-shrink: 0; margin-top: 0;">+</button></div><div class="swipe-edit" onclick="window.app.editPersonBudgetInEvent(' + e.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\')">Edit</div>' + (e.type !== 'birthday' ? '<div class="swipe-delete" onclick="window.app.removePersonFromEvent(' + e.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\')">Delete</div>' : '') + '</div></div>';
                                 
                                 // Hidden dropdown for selecting gift - always show it so + button works
                                 const safePersonNameForGift = p.name.replace(/'/g, "\\'");
