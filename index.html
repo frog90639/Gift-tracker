@@ -814,18 +814,49 @@ class GiftTracker {
         if (spent > budget) return '<span style="background-color: rgba(239, 68, 68, 0.12); color: var(--color-error); padding: 2px 8px; border-radius: 4px; font-size: 12px;">Over budget</span>';
         return '<span style="background-color: rgba(16, 185, 129, 0.12); color: var(--color-success); padding: 2px 8px; border-radius: 4px; font-size: 12px;">Within budget</span>';
     }
-    renderGiftStatusBar(gifts) {
+    getPersonBudgetInEvent(e, p) {
+        let b = p.budget || 0;
+        if (b === 0) {
+            const person = this.people.find(pp => pp.fullName === p.name);
+            if (person) {
+                if (e.type === 'birthday' && person.birthdayBudget) b = parseFloat(person.birthdayBudget);
+                else if (e.type === 'christmas' && person.christmasBudget) b = parseFloat(person.christmasBudget);
+            }
+        }
+        return b || 0;
+    }
+    togglePersonFinished(eid, personName) {
+        const ev = this.events.find(x => x.id === eid);
+        const pp = ev && ev.people && ev.people.find(x => x.name === personName);
+        if (!pp) return;
+        pp.finished = !pp.finished;
+        this.expandedEvent = eid;
+        this.saveData();
+        this.render();
+    }
+    renderGiftStatusBar(e) {
+        const gifts = this.getGiftsForEvent(e.id);
         const statusOrder = ['idea', 'planned', 'bought', 'wrapped', 'gifted'];
         const statusColors = { idea: '#CBD5E1', planned: '#60A5FA', bought: '#F59E0B', wrapped: '#7C5CFC', gifted: '#10B981' };
-        const total = gifts.length;
+        // Unspent budget for people not marked finished still counts as work to do
+        let remaining = 0;
+        (e.people || []).forEach(p => {
+            if (p.finished) return;
+            const b = this.getPersonBudgetInEvent(e, p);
+            if (b > 0) { const left = b - this.getSpentPerPersonInEvent(e.id, p.name); if (left >= b * 0.1) remaining += left; }
+        });
+        const spentTotal = gifts.reduce((s, g) => s + (g.price || 0), 0);
+        const byCount = spentTotal === 0;
+        const weight = g => byCount ? 1 : (g.price || 0);
+        const total = (byCount ? gifts.length : spentTotal) + (byCount ? 0 : remaining);
         if (total === 0) return '';
         const segments = statusOrder.map(s => {
-            const count = gifts.filter(g => g.status === s).length;
-            if (count === 0) return '';
-            const pct = (count / total) * 100;
-            return '<div title="' + s.charAt(0).toUpperCase() + s.slice(1) + ': ' + count + '" style="width: ' + pct + '%; height: 100%; background-color: ' + statusColors[s] + ';"></div>';
+            const w = gifts.filter(g => g.status === s).reduce((a, g) => a + weight(g), 0);
+            if (w === 0) return '';
+            return '<div title="' + s.charAt(0).toUpperCase() + s.slice(1) + '" style="width: ' + (w / total * 100) + '%; height: 100%; background-color: ' + statusColors[s] + ';"></div>';
         }).join('');
-        return '<div style="display: flex; width: 100%; height: 6px; border-radius: 3px; overflow: hidden; margin-top: 8px; background-color: var(--color-border);">' + segments + '</div>';
+        const note = (!byCount && remaining > 0) ? '<div style="font-size: 11px; color: var(--color-text-muted); margin-top: 3px;">£' + remaining.toFixed(2) + ' budget still to buy</div>' : '';
+        return '<div style="display: flex; width: 100%; height: 6px; border-radius: 3px; overflow: hidden; margin-top: 8px; background-color: var(--color-border);">' + segments + '</div>' + note;
     }
     toggleAddGift(personName, eventId) {
         this.addingGift = !this.addingGift;
@@ -2288,7 +2319,7 @@ class GiftTracker {
                 const borderColor = 'var(--color-border)';
                 const dateColor = this.getEventDateColor(e);
                 const isGroupEvent = e.people && e.people.length > 1;
-                const giftStatusBar = (isGroupEvent && egifts.length > 0) ? this.renderGiftStatusBar(egifts) : '';
+                const giftStatusBar = (isGroupEvent && (egifts.length > 0 || (e.people || []).some(pp => this.getPersonBudgetInEvent(e, pp) > 0))) ? this.renderGiftStatusBar(e) : '';
                 html += '<div class="mb-3 swipe-item" data-swipe-item data-event-id="' + e.id + '"><div class="swipe-item-content p-4 rounded-lg border" style="background-color: var(--color-surface); border-color: ' + borderColor + '; display: block; overflow: visible;"><button onclick="window.app.expandEvent(' + e.id + ')" class="w-full text-left" style="display: block; background: none; border: none; padding: 0; margin-bottom: 12px;"><h3 class="font-semibold" style="color: var(--color-text); margin: 0;">' + e.name + ' <em style="font-style: italic; color: ' + dateColor + '; font-weight: normal;">' + this.formatDateOrdinal(e.date) + '</em></h3>' + (isMessageOnly ? '<p class="text-sm" style="color: var(--color-text-muted); margin: 4px 0 0 0;">Message Only</p>' : isGivingHiddenBirthday ? '<p class="text-sm" style="color: var(--color-text-muted); margin: 4px 0 0 0;">Received gifts tracked below</p>' : '<div style="margin: 4px 0 0 0;"><div style="display: flex; justify-content: space-between; font-size: 13px; color: var(--color-text-muted);"><span>Budget £' + (e.totalBudget || 0).toFixed(2) + '</span><span>Spent £' + spent.toFixed(2) + '</span></div><div style="display: flex; justify-content: space-between; align-items: center; margin-top: 3px; font-size: 13px; color: var(--color-text-muted);"><span>' + egifts.length + ' gift' + (egifts.length !== 1 ? 's' : '') + '</span>' + budgetStatus + '</div>' + giftStatusBar + '</div>') + '</button>';
                 if (isExp) {
                     html += '<div style="width: 100%; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--color-border);">';
@@ -2339,23 +2370,11 @@ class GiftTracker {
                                     (!e.giftAssignments || !e.giftAssignments.find(ga => ga.personName === p.name && ga.giftId === g.id))
                                 );
                                 
-                                let personBudget = p.budget || 0;
-                                // If no budget set directly on this event's person entry, pull from
-                                // the person's own default budget for this type of event
-                                if (personBudget === 0) {
-                                    const person = this.people.find(pp => pp.fullName === p.name);
-                                    if (person) {
-                                        if (e.type === 'birthday' && person.birthdayBudget) {
-                                            personBudget = parseFloat(person.birthdayBudget);
-                                        } else if (e.type === 'christmas' && person.christmasBudget) {
-                                            personBudget = parseFloat(person.christmasBudget);
-                                        }
-                                    }
-                                }
+                                const personBudget = this.getPersonBudgetInEvent(e, p);
                                 const personSpent = this.getSpentPerPersonInEvent(e.id, p.name);
                                 const personRemaining = personBudget - personSpent;
                                 const personBudgetDisplay = personBudget === 0 ? 'No budget' : 'Budget £' + personBudget.toFixed(2) + ' | Spent £' + personSpent.toFixed(2) + (personRemaining < 0 ? ' | <span style="color: var(--color-error);">Over £' + Math.abs(personRemaining).toFixed(2) + '</span>' : ' | Remaining £' + personRemaining.toFixed(2));
-                                html += '<div style="margin-bottom: 12px;"><div class="mb-2 swipe-item" data-swipe-item style="position: relative;"><div class="swipe-item-content" style="position: relative; display: flex; align-items: flex-start; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--color-border);"><div style="flex: 1; min-width: 0;"><p style="color: var(--color-text); font-size: 14px; margin: 0; font-weight: 500;">' + p.name + '</p><p style="color: var(--color-text-muted); font-size: 11px; margin: 2px 0 0 0;">' + personBudgetDisplay + '</p>' + (assignedGifts.length > 0 ? assignedGifts.map((g, gidx) => '<div class="swipe-item" data-swipe-item style="position: relative; margin-top: 4px;"><div class="swipe-item-content" style="display: flex; justify-content: space-between; align-items: center; padding: 4px; background-color: var(--color-secondary); border-radius: 3px;"><span style="color: var(--color-text); font-size: 12px;">' + g.giftName + ' (£' + g.price.toFixed(2) + ') - ' + g.status + '</span></div><div class="swipe-edit" onclick="window.app.editGiftStatus(' + g.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\', ' + e.id + ')">Edit</div><div class="swipe-delete" onclick="window.app.removeGiftFromEvent(' + e.id + ', ' + g.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\')">Delete</div></div>').join('') : '<p style="color: var(--color-text-muted); font-size: 12px; margin: 4px 0 0 0;">No gifts assigned</p>') + '</div><button onclick="const dropdown = document.getElementById(\'gift_dropdown_' + e.id + '_' + idx + '\'); if(dropdown) { dropdown.style.display = dropdown.style.display === \'none\' ? \'block\' : \'none\'; }" style="background-color: var(--color-accent); color: white; border: none; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 16px; font-weight: bold; margin-left: 8px; flex-shrink: 0; margin-top: 0;">+</button></div><div class="swipe-edit" onclick="window.app.editPersonBudgetInEvent(' + e.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\')">Edit</div>' + (e.type !== 'birthday' ? '<div class="swipe-delete" onclick="window.app.removePersonFromEvent(' + e.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\')">Delete</div>' : '') + '</div></div>';
+                                html += '<div style="margin-bottom: 12px;"><div class="mb-2 swipe-item" data-swipe-item style="position: relative;"><div class="swipe-item-content" style="position: relative; display: flex; align-items: flex-start; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--color-border);"><div style="flex: 1; min-width: 0;"><p style="color: var(--color-text); font-size: 14px; margin: 0; font-weight: 500;">' + p.name + '</p><p style="color: var(--color-text-muted); font-size: 11px; margin: 2px 0 0 0;">' + personBudgetDisplay + ' | <span onclick="window.app.togglePersonFinished(' + e.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\')" style="cursor: pointer; text-decoration: underline; color: ' + (p.finished ? 'var(--color-success)' : 'var(--color-text-muted)') + ';">' + (p.finished ? 'Finished' : 'Mark finished') + '</span></p>' + (assignedGifts.length > 0 ? assignedGifts.map((g, gidx) => '<div class="swipe-item" data-swipe-item style="position: relative; margin-top: 4px;"><div class="swipe-item-content" style="display: flex; justify-content: space-between; align-items: center; padding: 4px; background-color: var(--color-secondary); border-radius: 3px;"><span style="color: var(--color-text); font-size: 12px;">' + g.giftName + ' (£' + g.price.toFixed(2) + ') - ' + g.status + '</span></div><div class="swipe-edit" onclick="window.app.editGiftStatus(' + g.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\', ' + e.id + ')">Edit</div><div class="swipe-delete" onclick="window.app.removeGiftFromEvent(' + e.id + ', ' + g.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\')">Delete</div></div>').join('') : '<p style="color: var(--color-text-muted); font-size: 12px; margin: 4px 0 0 0;">No gifts assigned</p>') + '</div><button onclick="const dropdown = document.getElementById(\'gift_dropdown_' + e.id + '_' + idx + '\'); if(dropdown) { dropdown.style.display = dropdown.style.display === \'none\' ? \'block\' : \'none\'; }" style="background-color: var(--color-accent); color: white; border: none; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 16px; font-weight: bold; margin-left: 8px; flex-shrink: 0; margin-top: 0;">+</button></div><div class="swipe-edit" onclick="window.app.editPersonBudgetInEvent(' + e.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\')">Edit</div>' + (e.type !== 'birthday' ? '<div class="swipe-delete" onclick="window.app.removePersonFromEvent(' + e.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\')">Delete</div>' : '') + '</div></div>';
                                 
                                 // Hidden dropdown for selecting gift - always show it so + button works
                                 const safePersonNameForGift = p.name.replace(/'/g, "\\'");
