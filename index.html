@@ -121,6 +121,9 @@
         .swipe-item.swiped-left .swipe-item-content { transform: translateX(calc(0px - 60px)); }
         .swipe-delete { position: absolute; right: 0; top: 0; bottom: 0; width: 60px; background-color: var(--color-error); display: none; align-items: center; justify-content: center; color: white; cursor: pointer; }
         .swipe-item.swiped-left .swipe-delete { display: flex; }
+        .swipe-more { position: absolute; right: 4px; top: 6px; width: 36px; height: 36px; border: none; background: transparent; color: var(--color-text-muted); display: flex; align-items: center; justify-content: center; border-radius: 50%; cursor: pointer; z-index: 5; }
+        .swipe-more.center { top: 50%; transform: translateY(-50%); width: 32px; height: 32px; }
+        input, select, textarea { font-size: 16px; }
         .swipe-edit { position: absolute; left: 0; top: 0; bottom: 0; width: 60px; background-color: var(--color-accent); display: none; align-items: center; justify-content: center; color: white; cursor: pointer; z-index: 10; pointer-events: auto; }
         .swipe-item.swiped-right .swipe-edit { display: flex; }
     </style>
@@ -331,16 +334,16 @@ class GiftTracker {
     initSwipeHandlers() {
         setTimeout(() => {
             document.querySelectorAll('[data-swipe-item]').forEach(el => {
-                let touchStartX = 0, touchEndX = 0;
+                let touchStartX = 0, touchEndX = 0, ignoreEdge = false;
                 el.addEventListener('touchstart', (e) => { 
                     // Don't track swipes on buttons
                     if (e.target.classList.contains('swipe-edit') || e.target.classList.contains('swipe-delete')) return;
-                    touchStartX = e.changedTouches[0].screenX; 
+                    touchStartX = e.changedTouches[0].screenX; ignoreEdge = (e.changedTouches[0].clientX <= 24 || e.changedTouches[0].clientX >= window.innerWidth - 24); 
                 });
                 el.addEventListener('touchend', (e) => {
                     // Don't process swipes on buttons
                     if (e.target.classList.contains('swipe-edit') || e.target.classList.contains('swipe-delete')) return;
-                    touchEndX = e.changedTouches[0].screenX;
+                    if (ignoreEdge) return; touchEndX = e.changedTouches[0].screenX;
                     const swipeDistance = Math.abs(touchStartX - touchEndX);
                     // Check if this is a nested item (person in event)
                     const isNested = el.parentElement && el.parentElement.closest('[data-swipe-item]');
@@ -364,6 +367,7 @@ class GiftTracker {
                         el.classList.remove('swiped-left', 'swiped-right');
                     }
                 });
+                this.addMoreButton(el);
             });
         }, 100);
     }
@@ -688,33 +692,33 @@ class GiftTracker {
         if (!g) return;
         const statuses = ['idea', 'planned', 'bought', 'wrapped', 'gifted'];
         const expandedEventId = this.expandedEvent; // Preserve the expanded event
+        this.splitCtx = { personName: personName || g.personName || '', eventId: eid || g.eventId || null };
 
         let html = '<div style="padding: 24px;">'
-            + '<h3 style="margin-bottom: 16px; color: #2D3436; font-size: 16px; font-weight: 600;">Edit Gift</h3>'
-            + '<label style="display: block; margin-bottom: 4px; color: #636E72; font-size: 12px;">Gift name</label>'
-            + '<input type="text" id="fullEditName" value="' + (g.giftName || '').replace(/"/g, '&quot;') + '" placeholder="Gift name" style="width: 100%; padding: 10px; margin-bottom: 12px; border: 1px solid #DFE6E9; border-radius: 6px; font-size: 14px; box-sizing: border-box;">'
-            + '<label style="display: block; margin-bottom: 4px; color: #636E72; font-size: 12px;">Price (£)</label>'
-            + '<input type="number" id="fullEditPrice" value="' + g.price + '" placeholder="Price" style="width: 100%; padding: 10px; margin-bottom: 12px; border: 1px solid #DFE6E9; border-radius: 6px; font-size: 14px; box-sizing: border-box;">'
-            + '<label style="display: block; margin-bottom: 4px; color: #636E72; font-size: 12px;">Shop</label>'
-            + '<input type="text" id="fullEditShop" value="' + (g.shop || '').replace(/"/g, '&quot;') + '" placeholder="Shop" style="width: 100%; padding: 10px; margin-bottom: 12px; border: 1px solid #DFE6E9; border-radius: 6px; font-size: 14px; box-sizing: border-box;">'
-            + '<label style="display: block; margin-bottom: 4px; color: #636E72; font-size: 12px;">URL</label>'
-            + '<input type="text" id="fullEditUrl" value="' + (g.url || '').replace(/"/g, '&quot;') + '" placeholder="URL" style="width: 100%; padding: 10px; margin-bottom: 12px; border: 1px solid #DFE6E9; border-radius: 6px; font-size: 14px; box-sizing: border-box;">'
-            + '<label style="display: block; margin-bottom: 4px; color: #636E72; font-size: 12px;">Notes</label>'
-            + '<textarea id="fullEditNotes" rows="2" placeholder="Notes" style="width: 100%; padding: 10px; margin-bottom: 12px; border: 1px solid #DFE6E9; border-radius: 6px; font-size: 14px; box-sizing: border-box;">' + (g.notes || '') + '</textarea>'
-            + '<label style="display: block; margin-bottom: 4px; color: #636E72; font-size: 12px;">Split cost across people / events</label>'
-            + '<div id="fullEditSplits">' + (g.splits || []).map(sp => this.buildSplitRow(sp)).join('') + '</div>'
-            + '<div style="display: flex; gap: 8px; margin-bottom: 12px;"><button type="button" onclick="window.app.addSplitRow()" style="padding: 6px 12px; border: 1px solid #DFE6E9; border-radius: 6px; background: white; font-size: 12px; cursor: pointer;">+ Add person / event</button><button type="button" onclick="window.app.splitEvenly()" style="padding: 6px 12px; border: 1px solid #DFE6E9; border-radius: 6px; background: white; font-size: 12px; cursor: pointer;">Split evenly</button></div>'
-            + '<label style="display: block; margin-bottom: 4px; color: #636E72; font-size: 12px;">Status</label>'
-            + '<select id="fullEditStatus" style="width: 100%; padding: 10px; margin-bottom: 4px; border: 1px solid #DFE6E9; border-radius: 6px; font-size: 14px; box-sizing: border-box;">' + statuses.map(s => '<option value="' + s + '"' + (s === g.status ? ' selected' : '') + '>' + s.charAt(0).toUpperCase() + s.slice(1) + '</option>').join('') + '</select>'
+            + '<h3 style="margin-bottom: 16px; color: var(--color-text); font-size: 16px; font-weight: 600;">Edit Gift</h3>'
+            + ((personName && eid) ? '<button type="button" onclick="window.app.unlinkGiftFromPerson(' + gid + ', \'' + personName.replace(/'/g, "\\'") + '\', ' + eid + ')" style="width: 100%; padding: 8px; margin-bottom: 14px; border: 1px solid var(--color-error); border-radius: 6px; background: var(--color-surface); color: var(--color-error); font-size: 13px; cursor: pointer;">Unlink from ' + personName + '</button>' : '')
+            + '<label style="display: block; margin-bottom: 4px; color: var(--color-text-muted); font-size: 12px;">Gift name</label>'
+            + '<input type="text" id="fullEditName" value="' + (g.giftName || '').replace(/"/g, '&quot;') + '" placeholder="Gift name" style="width: 100%; padding: 10px; margin-bottom: 12px; border: 1px solid var(--color-border); border-radius: 6px; font-size: 16px; box-sizing: border-box;">'
+            + '<label style="display: block; margin-bottom: 4px; color: var(--color-text-muted); font-size: 12px;">Price (£)</label>'
+            + '<input type="number" id="fullEditPrice" oninput="window.app.updateSplitTotal(\'fullEditSplits\')" value="' + g.price + '" placeholder="Price" style="width: 100%; padding: 10px; margin-bottom: 12px; border: 1px solid var(--color-border); border-radius: 6px; font-size: 16px; box-sizing: border-box;">'
+            + '<label style="display: block; margin-bottom: 4px; color: var(--color-text-muted); font-size: 12px;">Shop</label>'
+            + '<input type="text" id="fullEditShop" value="' + (g.shop || '').replace(/"/g, '&quot;') + '" placeholder="Shop" style="width: 100%; padding: 10px; margin-bottom: 12px; border: 1px solid var(--color-border); border-radius: 6px; font-size: 16px; box-sizing: border-box;">'
+            + '<label style="display: block; margin-bottom: 4px; color: var(--color-text-muted); font-size: 12px;">URL</label>'
+            + '<input type="text" id="fullEditUrl" value="' + (g.url || '').replace(/"/g, '&quot;') + '" placeholder="URL" style="width: 100%; padding: 10px; margin-bottom: 12px; border: 1px solid var(--color-border); border-radius: 6px; font-size: 16px; box-sizing: border-box;">'
+            + '<label style="display: block; margin-bottom: 4px; color: var(--color-text-muted); font-size: 12px;">Notes</label>'
+            + '<textarea id="fullEditNotes" rows="2" placeholder="Notes" style="width: 100%; padding: 10px; margin-bottom: 12px; border: 1px solid var(--color-border); border-radius: 6px; font-size: 16px; box-sizing: border-box;">' + (g.notes || '') + '</textarea>'
+            + this.renderSplitSection('fullEditSplits', 'fullEditPrice', (g.splits && g.splits.length) ? g.splits : ((this.splitCtx.personName && this.splitCtx.eventId) ? [{ eventId: this.splitCtx.eventId, personName: this.splitCtx.personName, amount: g.price }] : []))
+            + '<label style="display: block; margin-bottom: 4px; color: var(--color-text-muted); font-size: 12px;">Status</label>'
+            + '<select id="fullEditStatus" style="width: 100%; padding: 10px; margin-bottom: 4px; border: 1px solid var(--color-border); border-radius: 6px; font-size: 16px; box-sizing: border-box;">' + statuses.map(s => '<option value="' + s + '"' + (s === g.status ? ' selected' : '') + '>' + s.charAt(0).toUpperCase() + s.slice(1) + '</option>').join('') + '</select>'
             + '</div>';
 
         // Create a custom dialog-like experience by using a temporary modal
         const modal = document.createElement('div');
-        modal.style.cssText = 'position: fixed; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 16px; box-sizing: border-box;';
+        modal.style.cssText = 'position: fixed; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0,0,0,0.5); display: flex; align-items: flex-end; justify-content: center; z-index: 1000; padding: 0; box-sizing: border-box;';
 
         const dialog = document.createElement('div');
-        dialog.style.cssText = 'background: white; border-radius: 12px; padding: 10px; width: 100%; max-width: 420px; max-height: 85vh; overflow-y: auto; box-shadow: 0 4px 12px rgba(0,0,0,0.15);';
-        dialog.innerHTML = html + '<div style="display: flex; gap: 10px; justify-content: flex-end; padding: 0 14px 20px 14px;"><button onclick="document.querySelector(\'[data-modal-overlay]\').remove();" style="padding: 10px 20px; border: none; border-radius: 6px; background-color: #F0EEFC; color: #2D3436; cursor: pointer; font-weight: 500;">Cancel</button><button onclick="window.app.saveGiftFullEdit(' + gid + ', ' + expandedEventId + ');" style="padding: 10px 20px; border: none; border-radius: 6px; background-color: #7C5CFC; color: white; cursor: pointer; font-weight: 500;">Save</button></div>';
+        dialog.style.cssText = 'background: var(--color-surface); border-radius: 16px 16px 0 0; padding: 10px 10px calc(10px + env(safe-area-inset-bottom)) 10px; width: 100%; max-width: 480px; max-height: 90vh; overflow-y: auto; box-shadow: 0 -4px 16px rgba(0,0,0,0.15);';
+        dialog.innerHTML = html + '<div style="display: flex; gap: 10px; justify-content: flex-end; padding: 0 14px 20px 14px;"><button onclick="document.querySelector(\'[data-modal-overlay]\').remove();" style="padding: 10px 20px; border: none; border-radius: 6px; background-color: var(--color-secondary); color: var(--color-text); cursor: pointer; font-weight: 500;">Cancel</button><button onclick="window.app.saveGiftFullEdit(' + gid + ', ' + expandedEventId + ');" style="padding: 10px 20px; border: none; border-radius: 6px; background-color: var(--color-primary); color: var(--color-primary-text); cursor: pointer; font-weight: 500;">Save</button></div>';
 
         modal.setAttribute('data-modal-overlay', 'true');
         modal.appendChild(dialog);
@@ -726,24 +730,299 @@ class GiftTracker {
         });
     }
 
+    showToast(msg, undoFn) {
+        const old = document.getElementById('app-toast'); if (old) old.remove();
+        const t = document.createElement('div');
+        t.id = 'app-toast';
+        t.setAttribute('role', 'status');
+        t.style.cssText = 'position: fixed; left: 12px; right: 12px; bottom: calc(16px + env(safe-area-inset-bottom)); max-width: 420px; margin: 0 auto; background: #1A1D29; color: #fff; padding: 12px 14px; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.25); display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; z-index: 2000;';
+        const span = document.createElement('span'); span.textContent = msg; t.appendChild(span);
+        if (undoFn) {
+            const b = document.createElement('button');
+            b.textContent = 'Undo';
+            b.style.cssText = 'background: none; border: none; color: #B9A6FF; font-weight: 600; font-size: 14px; cursor: pointer; padding: 8px 6px; flex-shrink: 0;';
+            b.onclick = () => { t.remove(); undoFn(); };
+            t.appendChild(b);
+        }
+        document.body.appendChild(t);
+        clearTimeout(this.toastTimer);
+        this.toastTimer = setTimeout(() => t.remove(), undoFn ? 7000 : 4000);
+    }
+    showDialog(title, msg, buttons) {
+        const modal = document.createElement('div');
+        modal.setAttribute('data-app-dialog', 'true');
+        modal.style.cssText = 'position: fixed; inset: 0; background-color: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1500; padding: 16px;';
+        const box = document.createElement('div');
+        box.style.cssText = 'background: var(--color-surface); color: var(--color-text); border-radius: 16px; padding: 20px; width: 100%; max-width: 380px; max-height: 80vh; overflow-y: auto;';
+        if (title) { const h = document.createElement('h3'); h.textContent = title; h.style.cssText = 'font-weight: 600; margin-bottom: 8px;'; box.appendChild(h); }
+        const p = document.createElement('p'); p.textContent = msg; p.style.cssText = 'font-size: 14px; white-space: pre-wrap; color: var(--color-text-muted); margin-bottom: 16px;'; box.appendChild(p);
+        const row = document.createElement('div'); row.style.cssText = 'display: flex; gap: 8px; justify-content: flex-end;';
+        buttons.forEach(b => {
+            const btn = document.createElement('button');
+            btn.textContent = b.label;
+            btn.style.cssText = 'padding: 10px 16px; border: none; border-radius: 10px; font-weight: 600; cursor: pointer; ' + (b.primary ? 'background: ' + (b.danger ? 'var(--color-error)' : 'var(--color-primary)') + '; color: var(--color-primary-text);' : 'background: var(--color-secondary); color: var(--color-text);');
+            btn.onclick = () => { modal.remove(); if (b.onClick) b.onClick(); };
+            row.appendChild(btn);
+        });
+        box.appendChild(row);
+        modal.appendChild(box);
+        modal.addEventListener('click', (ev) => { if (ev.target === modal) modal.remove(); });
+        document.body.appendChild(modal);
+    }
+    showConfirm(msg, onOk, okLabel, danger) {
+        this.showDialog('', msg, [{ label: 'Cancel' }, { label: okLabel || 'OK', primary: true, danger: !!danger, onClick: onOk }]);
+    }
+    showActionSheet(items) {
+        const modal = document.createElement('div');
+        modal.style.cssText = 'position: fixed; inset: 0; background-color: rgba(0,0,0,0.4); display: flex; align-items: flex-end; justify-content: center; z-index: 1500;';
+        const box = document.createElement('div');
+        box.style.cssText = 'background: var(--color-surface); width: 100%; max-width: 480px; border-radius: 16px 16px 0 0; padding: 8px 8px calc(8px + env(safe-area-inset-bottom)) 8px;';
+        items.concat([{ label: 'Cancel' }]).forEach(it => {
+            const b = document.createElement('button');
+            b.textContent = it.label;
+            b.style.cssText = 'display: block; width: 100%; text-align: center; padding: 14px; border: none; background: transparent; font-size: 16px; font-weight: 500; cursor: pointer; border-radius: 10px; color: ' + (it.danger ? 'var(--color-error)' : 'var(--color-text)') + ';';
+            b.onclick = () => { modal.remove(); if (it.onClick) it.onClick(); };
+            box.appendChild(b);
+        });
+        modal.appendChild(box);
+        modal.addEventListener('click', (ev) => { if (ev.target === modal) modal.remove(); });
+        document.body.appendChild(modal);
+    }
+    addMoreButton(el) {
+        if (el.dataset.moreAdded) return;
+        el.dataset.moreAdded = '1';
+        const editEl = el.querySelector(':scope > .swipe-edit');
+        const delEl = el.querySelector(':scope > .swipe-delete');
+        const content = el.querySelector(':scope > .swipe-item-content');
+        if (!content || (!editEl && !delEl)) return;
+        if (getComputedStyle(content).position === 'static') content.style.position = 'relative';
+        const nested = !!(el.parentElement && el.parentElement.closest('[data-swipe-item]'));
+        const isPersonRow = !!(editEl && (editEl.getAttribute('onclick') || '').includes('editPersonBudgetInEvent'));
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'swipe-more' + (nested && !isPersonRow ? ' center' : '');
+        b.setAttribute('aria-label', 'More actions');
+        b.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"></circle><circle cx="12" cy="12" r="1.8"></circle><circle cx="19" cy="12" r="1.8"></circle></svg>';
+        if (!nested) { if (content.firstElementChild) content.firstElementChild.style.paddingRight = '36px'; }
+        else content.style.paddingRight = isPersonRow ? '40px' : '36px';
+        b.onclick = (ev) => {
+            ev.stopPropagation();
+            const items = [];
+            if (editEl) items.push({ label: (editEl.textContent || 'Edit').trim() || 'Edit', onClick: () => editEl.click() });
+            if (delEl) items.push({ label: (delEl.textContent || 'Delete').trim() || 'Delete', danger: true, onClick: () => delEl.click() });
+            this.showActionSheet(items);
+        };
+        content.appendChild(b);
+    }
+    snapshotData() {
+        return JSON.stringify({ people: this.people, events: this.events, gifts: this.gifts, shops: this.shops, receivedGifts: this.receivedGifts, otherGivers: this.otherGivers, receivedGiftsPersonIds: this.receivedGiftsPersonIds, homeDaysAhead: this.homeDaysAhead });
+    }
+    restoreSnapshot(str) {
+        try {
+            const d = JSON.parse(str);
+            this.people = d.people || []; this.events = d.events || []; this.gifts = d.gifts || [];
+            this.shops = d.shops || []; this.receivedGifts = d.receivedGifts || []; this.otherGivers = d.otherGivers || [];
+            if (d.receivedGiftsPersonIds) this.receivedGiftsPersonIds = d.receivedGiftsPersonIds;
+            if (d.homeDaysAhead) this.homeDaysAhead = d.homeDaysAhead;
+            this.saveData();
+            this.render();
+        } catch (e) { this.showToast('Could not restore'); }
+    }
+    exportBackup() {
+        const blob = new Blob([this.snapshotData()], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'gift-tracker-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        try { localStorage.setItem('giftTrackerLastBackup', String(Date.now())); } catch (e) {}
+        this.showToast('Backup downloaded');
+        if (this.currentTab === 'home') this.render();
+    }
+    restoreBackupText(text) {
+        let d;
+        try { d = JSON.parse(text); } catch (e) { this.showDialog('Import failed', 'That file is not a valid backup.', [{ label: 'OK', primary: true }]); return; }
+        if (!d || !Array.isArray(d.events) || !Array.isArray(d.gifts) || !Array.isArray(d.people)) { this.showDialog('Import failed', 'That file does not look like a Gift Tracker backup.', [{ label: 'OK', primary: true }]); return; }
+        this.showConfirm('Replace all current data with this backup?', () => {
+            const before = this.snapshotData();
+            this.restoreSnapshot(text);
+            this.showToast('Backup restored', () => this.restoreSnapshot(before));
+        }, 'Replace', true);
+    }
+    snoozeBackup() {
+        try { localStorage.setItem('giftTrackerBackupSnooze', String(Date.now() + 7 * 86400000)); } catch (e) {}
+        this.render();
+    }
+    renderBackupBanner() {
+        if (!this.events.length && !this.gifts.length && !this.people.length) return '';
+        let last = 0, snooze = 0;
+        try { last = parseInt(localStorage.getItem('giftTrackerLastBackup')) || 0; snooze = parseInt(localStorage.getItem('giftTrackerBackupSnooze')) || 0; } catch (e) {}
+        const now = Date.now();
+        if (now < snooze || (last && now - last < 30 * 86400000)) return '';
+        const msg = last ? 'Last backup was ' + Math.floor((now - last) / 86400000) + ' days ago.' : 'Your data is only stored on this device and has never been backed up.';
+        return '<div class="mb-4 p-4 rounded-lg" style="background-color: var(--color-secondary);"><p class="text-sm font-semibold" style="color: var(--color-text); margin-bottom: 4px;">Back up your data</p><p class="text-xs" style="color: var(--color-text-muted); margin-bottom: 10px;">' + msg + '</p><div style="display: flex; gap: 8px;"><button onclick="window.app.exportBackup()" class="px-3 py-2 rounded text-sm" style="background-color: var(--color-primary); color: var(--color-primary-text); font-weight: 600;">Download backup</button><button onclick="window.app.snoozeBackup()" class="px-3 py-2 rounded text-sm" style="color: var(--color-text-muted);">Later</button></div></div>';
+    }
+    getAvailableGiftsForPerson(e, pName, q) {
+        const ql = (q || '').trim().toLowerCase();
+        return this.gifts.filter(g =>
+            (g.personName === pName || !g.personName) &&
+            g.status !== 'gifted' &&
+            (!e.giftAssignments || !e.giftAssignments.find(ga => ga.personName === pName && ga.giftId === g.id)) &&
+            (!ql || g.giftName.toLowerCase().includes(ql))
+        ).sort((a, b) => a.giftName.localeCompare(b.giftName));
+    }
+    refreshGiftPicker(eid, idx, pName, q) {
+        const e = this.events.find(x => x.id === eid);
+        const sel = document.getElementById('eg_select_' + eid + '_' + idx);
+        if (!e || !sel) return;
+        sel.innerHTML = '<option value="">Select a gift...</option>' + this.getAvailableGiftsForPerson(e, pName, q).map(g => '<option value="' + g.id + '">' + g.giftName + ' (£' + g.price.toFixed(2) + ')</option>').join('');
+    }
+    getEventPick() {
+        if (!this.eventPick) this.eventPick = { when: 'upcoming', q: '' };
+        return this.eventPick;
+    }
+    getPickableEvents(personName, keepId) {
+        const f = this.getEventPick();
+        const person = personName ? this.people.find(pp => pp.fullName === personName) : null;
+        const q = (f.q || '').trim().toLowerCase();
+        return this.events.filter(e => {
+            if (e.id === keepId) return true;
+            if (person && !(e.personId === person.id || (e.people || []).some(ep => ep.name === personName))) return false;
+            if (f.when === 'upcoming' && !this.isEventUpcoming(e)) return false;
+            if (f.when === 'past' && this.isEventUpcoming(e)) return false;
+            if (q && !e.name.toLowerCase().includes(q)) return false;
+            return true;
+        }).sort((x, y) => x.name.localeCompare(y.name));
+    }
+    getSplitOptions(eventId, personName) {
+        const ev = eventId ? this.events.find(e => e.id === eventId) : null;
+        const events = this.getPickableEvents(personName, eventId);
+        const people = this.getGiftablePeople().filter(pp => !ev || ev.personId === pp.id || (ev.people || []).some(ep => ep.name === pp.fullName));
+        return {
+            evOpts: '<option value="">Event</option>' + events.map(e => '<option value="' + e.id + '"' + (eventId === e.id ? ' selected' : '') + '>' + e.name + '</option>').join(''),
+            pOpts: '<option value="">Person</option>' + people.map(pp => '<option value="' + pp.fullName.replace(/"/g, '&quot;') + '"' + (personName === pp.fullName ? ' selected' : '') + '>' + pp.fullName + '</option>').join('')
+        };
+    }
+    refreshSplitRow(row) {
+        const evSel = row.querySelector('[data-split-event]');
+        const pSel = row.querySelector('[data-split-person]');
+        const o = this.getSplitOptions(parseInt(evSel.value) || null, pSel.value);
+        evSel.innerHTML = o.evOpts;
+        pSel.innerHTML = o.pOpts;
+    }
+    renderEventPickFilter() {
+        const f = this.getEventPick();
+        const btn = (v, label) => '<button type="button" data-pick-when="' + v + '" onclick="window.app.setEventPickWhen(\'' + v + '\')" style="flex: 1; padding: 10px 4px; border: none; border-radius: 6px; font-size: 12px; cursor: pointer; background: ' + (f.when === v ? 'var(--color-primary)' : 'transparent') + '; color: ' + (f.when === v ? 'var(--color-primary-text)' : 'var(--color-text-muted)') + ';">' + label + '</button>';
+        return '<div style="margin-bottom: 8px;"><div style="display: flex; gap: 2px; padding: 2px; background: var(--color-secondary); border-radius: 8px; margin-bottom: 6px;">' + btn('upcoming', 'Upcoming') + btn('past', 'Past') + btn('all', 'All') + '</div><input type="text" placeholder="Search events" value="' + (f.q || '').replace(/"/g, '&quot;') + '" oninput="window.app.setEventPickQuery(this.value)" style="width: 100%; padding: 8px; border: 1px solid var(--color-border); border-radius: 6px; font-size: 13px; box-sizing: border-box;"></div>';
+    }
+    setEventPickWhen(v) {
+        this.getEventPick().when = v;
+        document.querySelectorAll('[data-pick-when]').forEach(b => {
+            const on = b.getAttribute('data-pick-when') === v;
+            b.style.background = on ? 'var(--color-primary)' : 'transparent';
+            b.style.color = on ? 'var(--color-primary-text)' : 'var(--color-text-muted)';
+        });
+        this.applyEventPickFilter();
+    }
+    setEventPickQuery(q) { this.getEventPick().q = q; this.applyEventPickFilter(); }
+    applyEventPickFilter() {
+        document.querySelectorAll('[data-split-row]').forEach(r => this.refreshSplitRow(r));
+        document.querySelectorAll('select[id^="eg_event_"]').forEach(sel => {
+            const gid = sel.id.replace('eg_event_', '');
+            const pe = document.getElementById('eg_person_' + gid);
+            const cur = parseInt(sel.value) || null;
+            sel.innerHTML = '<option value="">Select Event (optional)</option>' + this.getPickableEvents(pe ? pe.value : '', cur).map(e => '<option value="' + e.id + '"' + (cur === e.id ? ' selected' : '') + '>' + e.name + '</option>').join('');
+        });
+        const ge = document.getElementById('gevent');
+        if (ge) {
+            const cur = parseInt(ge.value) || null;
+            ge.innerHTML = '<option value="">Select Event (optional)</option>' + this.getPickableEvents(this.giftFormState.person, cur).map(e => '<option value="' + e.id + '"' + (cur === e.id ? ' selected' : '') + '>' + e.name + '</option>').join('');
+        }
+    }
+    renderSplitSection(containerId, priceId, splits) {
+        return '<label style="display: block; margin-bottom: 4px; color: var(--color-text-muted); font-size: 12px;">Split cost across people / events</label>'
+            + this.renderEventPickFilter()
+            + '<div id="' + containerId + '">' + (splits || []).map(sp => this.buildSplitRow(sp)).join('') + '</div>'
+            + '<div id="' + containerId + 'Total" style="font-size: 12px; margin: 2px 0 6px 0; min-height: 16px; color: var(--color-text-muted);"></div>'
+            + '<div style="display: flex; gap: 8px; margin-bottom: 12px;"><button type="button" onclick="window.app.addSplitRow(\'' + containerId + '\')" style="padding: 6px 12px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-surface); font-size: 12px; cursor: pointer;">+ Add person / event</button><button type="button" onclick="window.app.splitEvenly(\'' + containerId + '\', \'' + priceId + '\')" style="padding: 6px 12px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-surface); font-size: 12px; cursor: pointer;">Split evenly</button></div>';
+    }
     buildSplitRow(sp) {
         sp = sp || {};
-        const evOpts = '<option value="">Event</option>' + this.getSortedEvents().map(e => '<option value="' + e.id + '"' + (sp.eventId === e.id ? ' selected' : '') + '>' + e.name + '</option>').join('');
-        const pOpts = '<option value="">Person</option>' + this.getGiftablePeople().map(pp => '<option value="' + pp.fullName.replace(/"/g, '&quot;') + '"' + (sp.personName === pp.fullName ? ' selected' : '') + '>' + pp.fullName + '</option>').join('');
-        const st = 'padding: 8px; border: 1px solid #DFE6E9; border-radius: 6px; font-size: 13px; box-sizing: border-box; min-width: 0;';
-        return '<div data-split-row style="display: flex; gap: 6px; margin-bottom: 6px; align-items: center;"><select data-split-event style="flex: 1; ' + st + '">' + evOpts + '</select><select data-split-person style="flex: 1; ' + st + '">' + pOpts + '</select><input data-split-amount type="number" step="0.01" placeholder="£" value="' + (sp.amount !== undefined ? sp.amount : '') + '" style="width: 64px; ' + st + '"><button type="button" onclick="this.closest(\'[data-split-row]\').remove()" style="border: none; background: none; cursor: pointer; color: #636E72; font-size: 16px;">&times;</button></div>';
+        const o = this.getSplitOptions(sp.eventId || null, sp.personName || '');
+        const st = 'padding: 8px; border: 1px solid var(--color-border); border-radius: 6px; font-size: 16px; box-sizing: border-box; min-width: 0;';
+        const chg = 'onchange="window.app.refreshSplitRow(this.closest(\'[data-split-row]\')); window.app.syncAddSplits()"';
+        return '<div data-split-row style="display: flex; gap: 6px; margin-bottom: 6px; align-items: center;"><select data-split-event ' + chg + ' style="flex: 1; ' + st + '">' + o.evOpts + '</select><select data-split-person ' + chg + ' style="flex: 1; ' + st + '">' + o.pOpts + '</select><input data-split-amount type="number" step="0.01" placeholder="£" oninput="window.app.splitAmountTyped(this)" value="' + (sp.amount !== undefined && sp.amount !== '' ? sp.amount : '') + '" style="width: 64px; ' + st + '"><button type="button" onclick="this.closest(\'[data-split-row]\').remove(); window.app.syncAddSplits()" style="border: none; background: none; cursor: pointer; color: var(--color-text-muted); font-size: 22px; width: 36px; height: 36px; flex-shrink: 0;">&times;</button></div>';
     }
-    addSplitRow() {
-        const c = document.getElementById('fullEditSplits');
-        if (c) c.insertAdjacentHTML('beforeend', this.buildSplitRow({}));
+    readSplitRows(containerId) {
+        const out = [];
+        document.querySelectorAll('#' + containerId + ' [data-split-row]').forEach(r => {
+            out.push({
+                eventId: parseInt(r.querySelector('[data-split-event]').value) || null,
+                personName: r.querySelector('[data-split-person]').value,
+                amount: r.querySelector('[data-split-amount]').value
+            });
+        });
+        return out;
     }
-    splitEvenly() {
-        const rows = document.querySelectorAll('#fullEditSplits [data-split-row]');
+    syncAddSplits() {
+        if (document.getElementById('addGiftSplits')) this.giftFormState.splits = this.readSplitRows('addGiftSplits');
+        this.updateSplitTotal('addGiftSplits');
+        this.updateSplitTotal('fullEditSplits');
+    }
+    updateSplitTotal(containerId, showError) {
+        const el = document.getElementById(containerId + 'Total');
+        const c = document.getElementById(containerId);
+        if (!el || !c) return;
+        const rows = c.querySelectorAll('[data-split-row]');
+        if (rows.length < 2) { el.textContent = ''; return; }
+        const price = parseFloat(document.getElementById(containerId === 'addGiftSplits' ? 'gprice' : 'fullEditPrice').value) || 0;
+        const sum = Array.from(rows).reduce((a, r) => a + (parseFloat(r.querySelector('[data-split-amount]').value) || 0), 0);
+        const ok = Math.abs(sum - price) <= 0.01;
+        el.textContent = '£' + sum.toFixed(2) + ' of £' + price.toFixed(2) + ' allocated' + (ok ? '' : (showError ? ' - amounts must add up to the price' : ''));
+        el.style.color = ok ? 'var(--color-success)' : (showError || sum > price ? 'var(--color-error)' : 'var(--color-text-muted)');
+    }
+    addSplitRow(containerId) {
+        const c = document.getElementById(containerId);
+        if (!c) return;
+        // First time splitting: the gift's original person/event becomes row 1 automatically
+        if (!c.querySelector('[data-split-row]')) {
+            const ctx = containerId === 'addGiftSplits'
+                ? { personName: this.giftFormState.person || '', eventId: this.giftFormState.event || null }
+                : (this.splitCtx || {});
+            if (ctx.personName) {
+                const ev = ctx.eventId ? this.events.find(e => e.id === ctx.eventId) : null;
+                c.insertAdjacentHTML('beforeend', this.buildSplitRow({ personName: ctx.personName, eventId: ev ? ev.id : null }));
+            }
+        }
+        c.insertAdjacentHTML('beforeend', this.buildSplitRow({}));
+        this.syncAddSplits();
+    }
+    splitAmountTyped(el) {
+        el.setAttribute('data-manual', '1');
+        const row = el.closest('[data-split-row]');
+        const container = row && row.parentElement;
+        const priceEl = container && document.getElementById(container.id === 'addGiftSplits' ? 'gprice' : 'fullEditPrice');
+        const price = priceEl ? parseFloat(priceEl.value) || 0 : 0;
+        if (price > 0) {
+            const inputs = Array.from(container.querySelectorAll('[data-split-amount]'));
+            const auto = inputs.filter(i => !i.hasAttribute('data-manual'));
+            if (auto.length) {
+                const fixed = inputs.filter(i => i.hasAttribute('data-manual')).reduce((a, i) => a + (parseFloat(i.value) || 0), 0);
+                const cents = Math.max(0, Math.round((price - fixed) * 100));
+                const each = Math.floor(cents / auto.length);
+                const extra = cents - each * auto.length;
+                auto.forEach((i, idx) => { i.value = ((each + (idx === 0 ? extra : 0)) / 100).toFixed(2); });
+            }
+        }
+        this.syncAddSplits();
+    }
+    splitEvenly(containerId, priceId) {
+        const rows = document.querySelectorAll('#' + containerId + ' [data-split-row]');
         if (!rows.length) return;
-        const price = parseFloat(document.getElementById('fullEditPrice').value) || 0;
+        const price = parseFloat(document.getElementById(priceId).value) || 0;
         const each = Math.floor(price / rows.length * 100) / 100;
-        let left = Math.round((price - each * rows.length) * 100) / 100;
-        rows.forEach((r, i) => { r.querySelector('[data-split-amount]').value = (i === 0 ? each + left : each).toFixed(2); });
+        const left = Math.round((price - each * rows.length) * 100) / 100;
+        rows.forEach((r, i) => { const inp = r.querySelector('[data-split-amount]'); inp.removeAttribute('data-manual'); inp.value = (i === 0 ? each + left : each).toFixed(2); });
+        this.syncAddSplits();
     }
     applyGiftSplits(g, rows) {
         // clear all existing event links for this gift, then rebuild from the split rows
@@ -775,20 +1054,47 @@ class GiftTracker {
             if (!ev.giftIds.includes(g.id)) ev.giftIds.push(g.id);
         });
     }
+    unlinkGiftFromPerson(gid, personName, eid) {
+        const g = this.gifts.find(x => x.id === gid);
+        const e = this.events.find(x => x.id === eid);
+        if (!g || !e) return;
+        e.giftAssignments = (e.giftAssignments || []).filter(ga => !(ga.giftId === gid && ga.personName === personName));
+        if (!e.giftAssignments.some(ga => ga.giftId === gid)) e.giftIds = (e.giftIds || []).filter(id => id !== gid);
+        if (g.splits && g.splits.length) {
+            const removed = g.splits.filter(sp => sp.eventId === eid && sp.personName === personName);
+            const rest = g.splits.filter(sp => !(sp.eventId === eid && sp.personName === personName));
+            const freed = Math.round(removed.reduce((a, sp) => a + (sp.amount || 0), 0) * 100);
+            if (rest.length) {
+                const each = Math.floor(freed / rest.length);
+                const extra = freed - each * rest.length;
+                rest.forEach((sp, i) => { sp.amount = Math.round(((sp.amount || 0) * 100) + each + (i === 0 ? extra : 0)) / 100; });
+                g.splits = rest;
+                g.eventId = rest[0].eventId;
+                g.personName = rest[0].personName;
+                if (rest.length === 1) delete g.splits;
+            } else {
+                delete g.splits;
+                g.eventId = null;
+                g.personName = '';
+            }
+        } else if (g.eventId === eid && g.personName === personName) {
+            g.eventId = null;
+            g.personName = '';
+        }
+        this.expandedEvent = eid;
+        const overlay = document.querySelector('[data-modal-overlay]');
+        if (overlay) overlay.remove();
+        this.saveData();
+        this.render();
+    }
     saveGiftFullEdit(gid, expandedEventId) {
         const nameEl = document.getElementById('fullEditName');
         if (!nameEl || !nameEl.value.trim()) { alert('Enter a gift name'); return; }
         const newPrice = parseFloat(document.getElementById('fullEditPrice').value) || 0;
-        const rows = [];
-        document.querySelectorAll('#fullEditSplits [data-split-row]').forEach(r => {
-            const eventId = parseInt(r.querySelector('[data-split-event]').value) || null;
-            const personName = r.querySelector('[data-split-person]').value;
-            const amount = parseFloat(r.querySelector('[data-split-amount]').value) || 0;
-            if (eventId && personName) rows.push({ eventId, personName, amount });
-        });
-        if (rows.length) {
+        const rows = this.readSplitRows('fullEditSplits').filter(r => r.eventId && r.personName).map(r => ({ eventId: r.eventId, personName: r.personName, amount: parseFloat(r.amount) || 0 }));
+        if (rows.length > 1) {
             const sum = rows.reduce((a, r) => a + r.amount, 0);
-            if (Math.abs(sum - newPrice) > 0.01) { alert('Split amounts (£' + sum.toFixed(2) + ') must add up to the price (£' + newPrice.toFixed(2) + ')'); return; }
+            if (Math.abs(sum - newPrice) > 0.01) { this.updateSplitTotal('fullEditSplits', true); return; }
         }
         this.updateGift(gid, {
             giftName: nameEl.value.trim(),
@@ -799,7 +1105,12 @@ class GiftTracker {
             status: document.getElementById('fullEditStatus').value
         });
         const gg = this.gifts.find(x => x.id === gid);
-        if (gg && (rows.length || (gg.splits && gg.splits.length))) { this.applyGiftSplits(gg, rows); this.saveData(); }
+        if (gg) {
+            const hadSplits = gg.splits && gg.splits.length;
+            if (rows.length > 1) { this.applyGiftSplits(gg, rows); this.saveData(); }
+            else if (rows.length === 1 && (hadSplits || rows[0].eventId !== gg.eventId || rows[0].personName !== gg.personName)) { this.applyGiftSplits(gg, rows); delete gg.splits; this.saveData(); }
+            else if (rows.length === 0 && hadSplits) { this.applyGiftSplits(gg, rows); this.saveData(); }
+        }
         this.expandedEvent = expandedEventId;
         const overlay = document.querySelector('[data-modal-overlay]');
         if (overlay) overlay.remove();
@@ -900,29 +1211,53 @@ class GiftTracker {
         this.saveData();
         this.render();
     }
-    renderGiftStatusBar(e) {
-        const gifts = this.getGiftsForEvent(e.id);
-        const statusOrder = ['idea', 'planned', 'bought', 'wrapped', 'gifted'];
-        const statusColors = { idea: '#CBD5E1', planned: '#60A5FA', bought: '#F59E0B', wrapped: '#7C5CFC', gifted: '#10B981' };
-        // Unspent budget for people not marked finished still counts as work to do
+    getEventRemainingBudget(e) {
         let remaining = 0;
         (e.people || []).forEach(p => {
             if (p.finished) return;
             const b = this.getPersonBudgetInEvent(e, p);
             if (b > 0) { const left = b - this.getSpentPerPersonInEvent(e.id, p.name); if (left >= b * 0.1) remaining += left; }
         });
+        return remaining;
+    }
+    personMatchesStatusFilter(e, p, status) {
+        if (status === 'tobuy') {
+            if (p.finished) return false;
+            const b = this.getPersonBudgetInEvent(e, p);
+            return b > 0 && (b - this.getSpentPerPersonInEvent(e.id, p.name)) >= b * 0.1;
+        }
+        const ids = (e.giftAssignments || []).filter(ga => ga.personName === p.name).map(ga => ga.giftId);
+        return this.gifts.some(g => ids.includes(g.id) && g.status === status);
+    }
+    filterEventByStatus(eid, status) {
+        const f = this.eventStatusFilter;
+        this.eventStatusFilter = (f && f.eventId === eid && f.status === status) ? null : { eventId: eid, status: status };
+        this.expandedEvent = eid;
+        this.editingEvent = null;
+        this.render();
+    }
+    clearEventStatusFilter() { this.eventStatusFilter = null; this.render(); }
+    renderGiftStatusBar(e) {
+        const gifts = this.getGiftsForEvent(e.id);
+        const statusOrder = ['idea', 'planned', 'bought', 'wrapped', 'gifted'];
+        const statusColors = { idea: '#CBD5E1', planned: '#60A5FA', bought: '#F59E0B', wrapped: '#7C5CFC', gifted: '#10B981' };
+        const remaining = this.getEventRemainingBudget(e);
         const spentTotal = this.getEventSpent(e.id);
         const byCount = spentTotal === 0;
         const weight = g => byCount ? 1 : this.getGiftCostInEvent(g, e.id);
         const total = (byCount ? gifts.length : spentTotal) + (byCount ? 0 : remaining);
         if (total === 0) return '';
+        const f = this.eventStatusFilter && this.eventStatusFilter.eventId === e.id ? this.eventStatusFilter.status : null;
+        const seg = (key, w, bg, label) => '<div title="' + label + '" onclick="event.stopPropagation(); window.app.filterEventByStatus(' + e.id + ', \'' + key + '\')" style="width: ' + (w / total * 100) + '%; height: 100%; cursor: pointer; background-color: ' + bg + ';' + (f && f !== key ? ' opacity: 0.3;' : '') + '"></div>';
         const segments = statusOrder.map(s => {
             const w = gifts.filter(g => g.status === s).reduce((a, g) => a + weight(g), 0);
-            if (w === 0) return '';
-            return '<div title="' + s.charAt(0).toUpperCase() + s.slice(1) + '" style="width: ' + (w / total * 100) + '%; height: 100%; background-color: ' + statusColors[s] + ';"></div>';
-        }).join('');
+            return w === 0 ? '' : seg(s, w, statusColors[s], s.charAt(0).toUpperCase() + s.slice(1));
+        }).join('') + ((!byCount && remaining > 0) ? seg('tobuy', remaining, 'transparent', 'Still to buy') : '');
         const note = (!byCount && remaining > 0) ? '<div style="font-size: 11px; color: var(--color-text-muted); margin-top: 3px;">£' + remaining.toFixed(2) + ' budget still to buy</div>' : '';
-        return '<div style="display: flex; width: 100%; height: 6px; border-radius: 3px; overflow: hidden; margin-top: 8px; background-color: var(--color-border);">' + segments + '</div>' + note;
+        const legendItems = statusOrder.map(st => ({ k: st, label: st.charAt(0).toUpperCase() + st.slice(1), color: statusColors[st], n: gifts.filter(g => g.status === st).length })).filter(x => x.n > 0);
+        if (!byCount && remaining > 0) legendItems.push({ k: 'tobuy', label: 'To buy', color: 'var(--color-border)', n: null });
+        const legend = '<div style="display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 6px;">' + legendItems.map(x => '<span onclick="event.stopPropagation(); window.app.filterEventByStatus(' + e.id + ', \'' + x.k + '\')" style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px; cursor: pointer; padding: 4px 0; color: ' + (f === x.k ? 'var(--color-text)' : 'var(--color-text-muted)') + ';' + (f === x.k ? ' font-weight: 700;' : '') + '"><span style="width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: ' + x.color + ';"></span>' + x.label + (x.n !== null ? ' ' + x.n : '') + '</span>').join('') + '</div>';
+        return '<div style="display: flex; width: 100%; height: 12px; border-radius: 4px; overflow: hidden; margin-top: 8px; background-color: var(--color-border);">' + segments + '</div>' + legend + note;
     }
     toggleAddGift(personName, eventId) {
         this.addingGift = !this.addingGift;
@@ -935,17 +1270,8 @@ class GiftTracker {
     }
     renderAddGiftForm() {
         const selectedPerson = this.giftFormState.person;
-        const personEvents = selectedPerson ? this.events.filter(e => {
-            const person = this.people.find(p => p.fullName === selectedPerson);
-            if (!person) return false;
-            // Check if it's a birthday event for this person OR a group event that includes this person
-            return e.personId === person.id || (e.people && e.people.some(ep => ep.name === selectedPerson));
-        }).sort((a, b) => {
-            const [dA, mA, yA] = a.date.split('-');
-            const [dB, mB, yB] = b.date.split('-');
-            return new Date(parseInt(yA), parseInt(mA) - 1, parseInt(dA)) - new Date(parseInt(yB), parseInt(mB) - 1, parseInt(dB));
-        }) : [];
-        return '<div class="mb-4 p-4 rounded-lg border" style="background-color: var(--color-surface); border-color: var(--color-border);"><h3 class="font-semibold mb-3" style="color: var(--color-text);">Add Gift</h3><input type="text" id="gname" placeholder="Gift name" value="' + this.giftFormState.giftName + '" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);" oninput="window.app.giftFormState.giftName = this.value"><select id="gperson" onchange="window.app.giftFormState.person = this.value; window.app.render()" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="">Select Person (optional)</option>' + this.getGiftablePeople().map(p => '<option value="' + p.fullName + '"' + (this.giftFormState.person === p.fullName ? ' selected' : '') + '>' + p.fullName + '</option>').join('') + '</select>' + (selectedPerson ? '<select id="gevent" onchange="window.app.giftFormState.event = parseInt(this.value) || null" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="">Select Event (optional)</option>' + personEvents.map(e => '<option value="' + e.id + '"' + (this.giftFormState.event === e.id ? ' selected' : '') + '>' + e.name + '</option>').join('') + '</select>' : '') + '<input type="number" id="gprice" placeholder="Price" value="' + this.giftFormState.price + '" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);" oninput="window.app.giftFormState.price = this.value"><input type="text" id="gurl" placeholder="URL" value="' + this.giftFormState.url + '" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);" oninput="window.app.giftFormState.url = this.value"><div class="flex gap-2 mb-2"><select id="gshop" onchange="window.app.giftFormState.shop = this.value" class="flex-1 p-2 rounded border" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="">Select Shop</option>' + this.shops.map(s => '<option value="' + s + '"' + (this.giftFormState.shop === s ? ' selected' : '') + '>' + s + '</option>').join('') + '</select><button onclick="window.app.showPromptModal(\'Shop name\', \'\', (shop) => { if (shop) window.app.addShop(shop); }, \'Add Shop\')" class="px-3 py-2 rounded text-white" style="background-color: var(--color-primary); color: var(--color-primary-text);">+</button></div><textarea id="gnotes" placeholder="Notes" class="w-full p-2 rounded border mb-2" rows="2" style="background-color: var(--color-surface); border-color: var(--color-border);" oninput="window.app.giftFormState.notes = this.value">' + this.giftFormState.notes + '</textarea><select id="gstatus" onchange="window.app.giftFormState.status = this.value" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><option value="idea"' + (this.giftFormState.status === 'idea' ? ' selected' : '') + '>Idea</option><option value="planned"' + (this.giftFormState.status === 'planned' ? ' selected' : '') + '>Planned</option><option value="bought"' + (this.giftFormState.status === 'bought' ? ' selected' : '') + '>Bought</option><option value="wrapped"' + (this.giftFormState.status === 'wrapped' ? ' selected' : '') + '>Wrapped</option><option value="gifted"' + (this.giftFormState.status === 'gifted' ? ' selected' : '') + '>Gifted</option></select><button onclick="if(!window.app.giftFormState.giftName) { alert(\'Please enter gift name\'); return; } window.app.addGift(window.app.giftFormState.giftName, window.app.giftFormState.person, window.app.giftFormState.event, window.app.giftFormState.price, window.app.giftFormState.status, null, window.app.giftFormState.url, window.app.giftFormState.notes, window.app.giftFormState.shop)" class="px-4 py-2 rounded text-white mr-2" style="background-color: var(--color-primary); color: var(--color-primary-text);">Add</button><button onclick="window.app.addingGift = false; window.app.render()" class="px-4 py-2 rounded" style="background-color: var(--color-secondary); color: var(--color-text);">Cancel</button></div>';
+        const personEvents = selectedPerson ? this.getPickableEvents(selectedPerson, this.giftFormState.event) : [];
+        return '<div class="mb-4 p-4 rounded-lg border" style="background-color: var(--color-surface); border-color: var(--color-border);"><h3 class="font-semibold mb-3" style="color: var(--color-text);">Add Gift</h3><input type="text" id="gname" placeholder="Gift name" value="' + this.giftFormState.giftName + '" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);" oninput="window.app.giftFormState.giftName = this.value"><select id="gperson" onchange="window.app.giftFormState.person = this.value; window.app.render()" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="">Select Person (optional)</option>' + this.getGiftablePeople().map(p => '<option value="' + p.fullName + '"' + (this.giftFormState.person === p.fullName ? ' selected' : '') + '>' + p.fullName + '</option>').join('') + '</select>' + (selectedPerson ? '<select id="gevent" onchange="window.app.giftFormState.event = parseInt(this.value) || null" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="">Select Event (optional)</option>' + personEvents.map(e => '<option value="' + e.id + '"' + (this.giftFormState.event === e.id ? ' selected' : '') + '>' + e.name + '</option>').join('') + '</select>' : '') + '<input type="number" id="gprice" placeholder="Price" value="' + this.giftFormState.price + '" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);" oninput="window.app.giftFormState.price = this.value; window.app.updateSplitTotal(\'addGiftSplits\')"><div style="margin-bottom: 8px;">' + this.renderSplitSection('addGiftSplits', 'gprice', this.giftFormState.splits || []) + '</div><input type="text" id="gurl" placeholder="URL" value="' + this.giftFormState.url + '" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);" oninput="window.app.giftFormState.url = this.value"><div class="flex gap-2 mb-2"><select id="gshop" onchange="window.app.giftFormState.shop = this.value" class="flex-1 p-2 rounded border" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="">Select Shop</option>' + this.shops.map(s => '<option value="' + s + '"' + (this.giftFormState.shop === s ? ' selected' : '') + '>' + s + '</option>').join('') + '</select><button onclick="window.app.showPromptModal(\'Shop name\', \'\', (shop) => { if (shop) window.app.addShop(shop); }, \'Add Shop\')" class="px-3 py-2 rounded text-white" style="background-color: var(--color-primary); color: var(--color-primary-text);">+</button></div><textarea id="gnotes" placeholder="Notes" class="w-full p-2 rounded border mb-2" rows="2" style="background-color: var(--color-surface); border-color: var(--color-border);" oninput="window.app.giftFormState.notes = this.value">' + this.giftFormState.notes + '</textarea><select id="gstatus" onchange="window.app.giftFormState.status = this.value" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><option value="idea"' + (this.giftFormState.status === 'idea' ? ' selected' : '') + '>Idea</option><option value="planned"' + (this.giftFormState.status === 'planned' ? ' selected' : '') + '>Planned</option><option value="bought"' + (this.giftFormState.status === 'bought' ? ' selected' : '') + '>Bought</option><option value="wrapped"' + (this.giftFormState.status === 'wrapped' ? ' selected' : '') + '>Wrapped</option><option value="gifted"' + (this.giftFormState.status === 'gifted' ? ' selected' : '') + '>Gifted</option></select><button onclick="if(!window.app.giftFormState.giftName) { alert(\'Please enter gift name\'); return; } window.app.addGift(window.app.giftFormState.giftName, window.app.giftFormState.person, window.app.giftFormState.event, window.app.giftFormState.price, window.app.giftFormState.status, null, window.app.giftFormState.url, window.app.giftFormState.notes, window.app.giftFormState.shop, window.app.giftFormState.splits)" class="px-4 py-2 rounded text-white mr-2" style="background-color: var(--color-primary); color: var(--color-primary-text);">Add</button><button onclick="window.app.addingGift = false; window.app.render()" class="px-4 py-2 rounded" style="background-color: var(--color-secondary); color: var(--color-text);">Cancel</button></div>';
     }
     toggleAddReceivedGift(eventId, receivedByPersonName) {
         this.addingReceivedGift = !this.addingReceivedGift;
@@ -994,8 +1320,14 @@ class GiftTracker {
         this.saveData();
         this.render();
     }
-    addGift(name, person, eid, price, status, category, url, notes, shop) {
+    addGift(name, person, eid, price, status, category, url, notes, shop, splits) {
         if (!name) return alert('Enter gift name');
+        const splitRows = (splits || []).filter(sp => sp.eventId && sp.personName).map(sp => ({ eventId: parseInt(sp.eventId), personName: sp.personName, amount: parseFloat(sp.amount) || 0 }));
+        if (splitRows.length) {
+            const sum = splitRows.reduce((a, r) => a + r.amount, 0);
+            const total = parseFloat(price) || 0;
+            if (Math.abs(sum - total) > 0.01) return this.updateSplitTotal('addGiftSplits', true);
+        }
         const validEid = this.validateEventId(eid);
         const gid = Math.max(...this.gifts.map(g => g.id), 0) + 1;
         this.gifts.push({ id: gid, giftName: name, personName: person || '', eventId: validEid, status: status || 'idea', price: parseFloat(price) || 0, url: url || '', notes: notes || '', category: category || 'other', shop: shop || '', photoUrl: '', purchaseYear: new Date().getFullYear() });
@@ -1022,7 +1354,8 @@ class GiftTracker {
                 if (!e.giftIds.includes(gid)) e.giftIds.push(gid);
             }
         }
-        this.addingGift = false; this.newGiftEventId = null; this.newGiftPersonName = null; this.giftFormState = { giftName: '', person: '', event: null, price: '', shop: '', notes: '', status: 'idea', url: '' }; this.saveData(); this.render();
+        if (splitRows.length) this.applyGiftSplits(this.gifts.find(x => x.id === gid), splitRows);
+        this.addingGift = false; this.newGiftEventId = null; this.newGiftPersonName = null; this.giftFormState = { giftName: '', person: '', event: null, price: '', shop: '', notes: '', status: 'idea', url: '', splits: [] }; this.saveData(); this.render();
     }
     updateGift(id, updates) { 
         const g = this.gifts.find(x => x.id === id);
@@ -1373,20 +1706,13 @@ class GiftTracker {
     renderGivenGiftItem(g) {
         const isExp = this.expandedGift === g.id;
         const isEdit = this.editingGift === g.id;
-        let html = '<div class="mb-3 swipe-item" data-swipe-item data-gift-id="' + g.id + '"><div class="swipe-item-content p-4 rounded-lg border overflow-hidden" style="background-color: var(--color-surface); border-color: var(--color-border);"><div class="flex-1"><button onclick="window.app.expandGift(' + g.id + ')" class="w-full text-left"><h3 class="font-semibold" style="color: var(--color-text);">' + g.giftName + '</h3><p class="text-sm" style="color: var(--color-text-muted);">£' + g.price.toFixed(2) + ' • ' + g.personName + ' • ' + g.status + '</p></button>';
+        let html = '<div class="mb-3 swipe-item" data-swipe-item data-gift-id="' + g.id + '"><div class="swipe-item-content p-4 rounded-lg border overflow-hidden" style="background-color: var(--color-surface); border-color: var(--color-border);"><div class="flex-1"><button onclick="window.app.expandGift(' + g.id + ')" class="w-full text-left"><h3 class="font-semibold" style="color: var(--color-text);">' + g.giftName + '</h3><p class="text-sm" style="color: var(--color-text-muted);">£' + g.price.toFixed(2) + ' • ' + g.personName + ' • ' + g.status + (g.splits && g.splits.length > 1 ? ' <span style="background-color: var(--color-secondary); color: var(--color-primary); padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;">Split · ' + new Set(g.splits.map(sp => sp.personName)).size + ' people</span>' : '') + '</p></button>';
         if (isExp) {
             const event = this.events.find(e => e.id === g.eventId);
             if (isEdit) {
                 const editPersonName = document.getElementById('eg_person_' + g.id) ? document.getElementById('eg_person_' + g.id).value : g.personName;
-                const editPersonEvents = editPersonName ? this.events.filter(e => {
-                    const person = this.people.find(p => p.fullName === editPersonName);
-                    return person && (e.personId === person.id || e.people.some(ep => ep.name === editPersonName));
-                }).sort((a, b) => {
-                    const [dA, mA, yA] = a.date.split('-');
-                    const [dB, mB, yB] = b.date.split('-');
-                    return new Date(parseInt(yA), parseInt(mA) - 1, parseInt(dA)) - new Date(parseInt(yB), parseInt(mB) - 1, parseInt(dB));
-                }) : [];
-                html += '<div class="mt-3 pt-3 border-t" style="border-color: var(--color-border);"><input type="text" id="eg_name_' + g.id + '" value="' + g.giftName + '" placeholder="Gift name" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><select id="eg_person_' + g.id + '" onchange="window.app.render()" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="">Select Person (optional)</option>' + this.getGiftablePeople().map(p => '<option value="' + p.fullName + '"' + (g.personName === p.fullName ? ' selected' : '') + '>' + p.fullName + '</option>').join('') + '</select>' + (editPersonName ? '<select id="eg_event_' + g.id + '" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="">Select Event (optional)</option>' + editPersonEvents.map(e => '<option value="' + e.id + '"' + (g.eventId === e.id ? ' selected' : '') + '>' + e.name + '</option>').join('') + '</select>' : '') + '<input type="number" id="eg_price_' + g.id + '" value="' + g.price + '" placeholder="Price" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><input type="text" id="eg_url_' + g.id + '" value="' + g.url + '" placeholder="URL" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><div class="flex gap-2 mb-2"><select id="eg_shop_' + g.id + '" class="flex-1 p-2 rounded border" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="">Select Shop</option>' + this.shops.map(s => '<option value="' + s + '"' + (g.shop === s ? ' selected' : '') + '>' + s + '</option>').join('') + '</select><button onclick="const shop = prompt(\'Enter new shop name:\'); if(shop) window.app.addShop(shop)" class="px-3 py-2 rounded text-white" style="background-color: var(--color-primary); color: var(--color-primary-text);">+</button></div><textarea id="eg_notes_' + g.id + '" placeholder="Notes" class="w-full p-2 rounded border mb-2" rows="2" style="background-color: var(--color-surface); border-color: var(--color-border);">' + g.notes + '</textarea><select id="eg_status_' + g.id + '" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><option value="idea"' + (g.status === 'idea' ? ' selected' : '') + '>Idea</option><option value="planned"' + (g.status === 'planned' ? ' selected' : '') + '>Planned</option><option value="bought"' + (g.status === 'bought' ? ' selected' : '') + '>Bought</option><option value="wrapped"' + (g.status === 'wrapped' ? ' selected' : '') + '>Wrapped</option><option value="gifted"' + (g.status === 'gifted' ? ' selected' : '') + '>Gifted</option></select><button onclick="const eventEl = document.getElementById(\'eg_event_' + g.id + '\'); window.app.updateGift(' + g.id + ', {giftName: document.getElementById(\'eg_name_' + g.id + '\').value, personName: document.getElementById(\'eg_person_' + g.id + '\').value, eventId: eventEl ? parseInt(eventEl.value) || null : null, price: parseFloat(document.getElementById(\'eg_price_' + g.id + '\').value) || 0, url: document.getElementById(\'eg_url_' + g.id + '\').value, shop: document.getElementById(\'eg_shop_' + g.id + '\').value, notes: document.getElementById(\'eg_notes_' + g.id + '\').value, status: document.getElementById(\'eg_status_' + g.id + '\').value}); window.app.editingGift = null; window.app.render();" class="px-4 py-2 rounded text-white mr-2" style="background-color: var(--color-primary); color: var(--color-primary-text);">Save</button><button onclick="window.app.toggleEditGift(' + g.id + ')" class="px-4 py-2 rounded mr-2" style="background-color: var(--color-secondary); color: var(--color-text);">Cancel</button><button onclick="window.app.editGiftStatus(' + g.id + ')" class="px-4 py-2 rounded" style="background-color: var(--color-secondary); color: var(--color-primary);">Split cost</button></div>';
+                const editPersonEvents = editPersonName ? this.getPickableEvents(editPersonName, g.eventId) : [];
+                html += '<div class="mt-3 pt-3 border-t" style="border-color: var(--color-border);"><input type="text" id="eg_name_' + g.id + '" value="' + g.giftName + '" placeholder="Gift name" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><select id="eg_person_' + g.id + '" onchange="window.app.render()" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="">Select Person (optional)</option>' + this.getGiftablePeople().map(p => '<option value="' + p.fullName + '"' + (g.personName === p.fullName ? ' selected' : '') + '>' + p.fullName + '</option>').join('') + '</select>' + (editPersonName ? this.renderEventPickFilter() + '<select id="eg_event_' + g.id + '" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="">Select Event (optional)</option>' + editPersonEvents.map(e => '<option value="' + e.id + '"' + (g.eventId === e.id ? ' selected' : '') + '>' + e.name + '</option>').join('') + '</select>' : '') + '<input type="number" id="eg_price_' + g.id + '" value="' + g.price + '" placeholder="Price" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><input type="text" id="eg_url_' + g.id + '" value="' + g.url + '" placeholder="URL" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><div class="flex gap-2 mb-2"><select id="eg_shop_' + g.id + '" class="flex-1 p-2 rounded border" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="">Select Shop</option>' + this.shops.map(s => '<option value="' + s + '"' + (g.shop === s ? ' selected' : '') + '>' + s + '</option>').join('') + '</select><button onclick="window.app.showPromptModal(\'Shop name\', \'\', (shop) => { if (shop) window.app.addShop(shop); }, \'Add Shop\')" class="px-3 py-2 rounded text-white" style="background-color: var(--color-primary); color: var(--color-primary-text);">+</button></div><textarea id="eg_notes_' + g.id + '" placeholder="Notes" class="w-full p-2 rounded border mb-2" rows="2" style="background-color: var(--color-surface); border-color: var(--color-border);">' + g.notes + '</textarea><select id="eg_status_' + g.id + '" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><option value="idea"' + (g.status === 'idea' ? ' selected' : '') + '>Idea</option><option value="planned"' + (g.status === 'planned' ? ' selected' : '') + '>Planned</option><option value="bought"' + (g.status === 'bought' ? ' selected' : '') + '>Bought</option><option value="wrapped"' + (g.status === 'wrapped' ? ' selected' : '') + '>Wrapped</option><option value="gifted"' + (g.status === 'gifted' ? ' selected' : '') + '>Gifted</option></select><button onclick="const eventEl = document.getElementById(\'eg_event_' + g.id + '\'); window.app.updateGift(' + g.id + ', {giftName: document.getElementById(\'eg_name_' + g.id + '\').value, personName: document.getElementById(\'eg_person_' + g.id + '\').value, eventId: eventEl ? parseInt(eventEl.value) || null : null, price: parseFloat(document.getElementById(\'eg_price_' + g.id + '\').value) || 0, url: document.getElementById(\'eg_url_' + g.id + '\').value, shop: document.getElementById(\'eg_shop_' + g.id + '\').value, notes: document.getElementById(\'eg_notes_' + g.id + '\').value, status: document.getElementById(\'eg_status_' + g.id + '\').value}); window.app.editingGift = null; window.app.render();" class="px-4 py-2 rounded text-white mr-2" style="background-color: var(--color-primary); color: var(--color-primary-text);">Save</button><button onclick="window.app.toggleEditGift(' + g.id + ')" class="px-4 py-2 rounded mr-2" style="background-color: var(--color-secondary); color: var(--color-text);">Cancel</button><button onclick="window.app.editGiftStatus(' + g.id + ')" class="px-4 py-2 rounded" style="background-color: var(--color-secondary); color: var(--color-primary);">Split cost</button></div>';
             } else {
                 html += '<div class="mt-3 pt-3 border-t" style="border-color: var(--color-border);"><div class="p-2 rounded mb-2 border" style="background-color: var(--color-secondary); border-color: var(--color-border);"><p class="text-xs" style="color: var(--color-text-muted);">Event</p><p style="color: var(--color-text);">' + (event ? event.name : 'No event') + '</p></div>';
                 if (g.url) {
@@ -1513,7 +1839,7 @@ class GiftTracker {
         if (gifts.length === 0) return false;
         return gifts.every(g => g.status === 'gifted');
     }
-    isEventUpcoming(e) { const p = e.date.split('-'); return new Date(parseInt(p[2]), parseInt(p[1]) - 1, parseInt(p[0])) >= new Date(); }
+    isEventUpcoming(e) { const p = e.date.split('-'); const today = new Date(); today.setHours(0, 0, 0, 0); return new Date(parseInt(p[2]), parseInt(p[1]) - 1, parseInt(p[0])) >= today; }
     getSortedPeople() { return [...this.people].sort((a, b) => a.fullName.localeCompare(b.fullName)); }
     getGiftablePeople() { return this.getSortedPeople().filter(p => !p.fyiOnly); }
     getEffectiveEventPeople(e) {
@@ -1912,7 +2238,9 @@ class GiftTracker {
         reader.onload = (e) => {
             try {
                 const data = e.target.result;
-                if (file.name.endsWith('.csv')) {
+                if (file.name.endsWith('.json')) {
+                    this.restoreBackupText(new TextDecoder().decode(new Uint8Array(data)));
+                } else if (file.name.endsWith('.csv')) {
                     this.importCSV(data);
                 } else if (file.name.endsWith('.xlsx')) {
                     this.waitForXLSX(data, file.name, 0);
@@ -2236,7 +2564,7 @@ class GiftTracker {
 
     renderHomeTab() {
         const outstanding = this.getOutstandingCounts();
-        let html = '';
+        let html = this.renderBackupBanner();
 
         const now = new Date(); now.setHours(0, 0, 0, 0);
         const cutoff = new Date(now); cutoff.setDate(cutoff.getDate() + this.homeDaysAhead);
@@ -2433,28 +2761,31 @@ class GiftTracker {
                             html += '<p style="color: var(--color-text-muted); font-size: 12px; margin-top: 12px;">No people eligible for this event yet (birthdays must occur before the event date)</p>';
                         } else {
                             html += '<div style="margin-top: 12px;">';
+                            const activeStatusFilter = (this.eventStatusFilter && this.eventStatusFilter.eventId === e.id) ? this.eventStatusFilter.status : null;
+                            if (activeStatusFilter) {
+                                const filterLabels = { idea: 'Idea', planned: 'Planned', bought: 'Bought', wrapped: 'Wrapped', gifted: 'Gifted', tobuy: 'Still to buy' };
+                                html += '<div style="display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; margin-bottom: 8px; border-radius: 8px; background-color: var(--color-secondary); font-size: 12px; color: var(--color-text);"><span>Showing: <strong>' + filterLabels[activeStatusFilter] + '</strong></span><button onclick="window.app.clearEventStatusFilter()" style="border: none; background: none; cursor: pointer; color: var(--color-primary); font-size: 12px; font-weight: 600;">Clear</button></div>';
+                                if (!eventPeople.some(pp => this.personMatchesStatusFilter(e, pp, activeStatusFilter))) html += '<p style="color: var(--color-text-muted); font-size: 12px;">No one in this group.</p>';
+                            }
                             eventPeople.forEach((p, idx) => {
+                                if (activeStatusFilter && !this.personMatchesStatusFilter(e, p, activeStatusFilter)) return;
                                 const assignedGifts = e.giftAssignments ? e.giftAssignments.filter(ga => ga.personName === p.name).map(ga => this.gifts.find(g => g.id === ga.giftId)).filter(g => g) : [];
                                 let giftDisplay = 'No gift';
                                 if (assignedGifts.length > 0) {
                                     giftDisplay = assignedGifts.map(g => g.giftName + ' (' + g.status + ')').join(', ');
                                 }
-                                const availableGifts = this.gifts.filter(g => 
-                                    (g.personName === p.name || !g.personName) && 
-                                    g.status !== 'gifted' &&
-                                    (!e.giftAssignments || !e.giftAssignments.find(ga => ga.personName === p.name && ga.giftId === g.id))
-                                );
+                                const availableGifts = this.getAvailableGiftsForPerson(e, p.name, '');
                                 
                                 const personBudget = this.getPersonBudgetInEvent(e, p);
                                 const personSpent = this.getSpentPerPersonInEvent(e.id, p.name);
                                 const personRemaining = personBudget - personSpent;
                                 const personBudgetDisplay = personBudget === 0 ? 'No budget' : 'Budget £' + personBudget.toFixed(2) + ' | Spent £' + personSpent.toFixed(2) + (personRemaining < 0 ? ' | <span style="color: var(--color-error);">Over £' + Math.abs(personRemaining).toFixed(2) + '</span>' : ' | Remaining £' + personRemaining.toFixed(2));
-                                html += '<div style="margin-bottom: 12px;"><div class="mb-2 swipe-item" data-swipe-item style="position: relative;"><div class="swipe-item-content" style="position: relative; display: flex; align-items: flex-start; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--color-border);"><div style="flex: 1; min-width: 0;"><p style="color: var(--color-text); font-size: 14px; margin: 0; font-weight: 500;">' + p.name + '</p><p style="color: var(--color-text-muted); font-size: 11px; margin: 2px 0 0 0;">' + personBudgetDisplay + ' | <span onclick="window.app.togglePersonFinished(' + e.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\')" style="cursor: pointer; text-decoration: underline; color: ' + (p.finished ? 'var(--color-success)' : 'var(--color-text-muted)') + ';">' + (p.finished ? 'Finished' : 'Mark finished') + '</span></p>' + (assignedGifts.length > 0 ? assignedGifts.map((g, gidx) => '<div class="swipe-item" data-swipe-item style="position: relative; margin-top: 4px;"><div class="swipe-item-content" style="display: flex; justify-content: space-between; align-items: center; padding: 4px; background-color: var(--color-secondary); border-radius: 3px;"><span style="color: var(--color-text); font-size: 12px;">' + g.giftName + ' (£' + this.getGiftCostForPerson(g, e.id, p.name).toFixed(2) + (g.splits && g.splits.length ? ' share of £' + g.price.toFixed(2) : '') + ') - ' + g.status + '</span></div><div class="swipe-edit" onclick="window.app.editGiftStatus(' + g.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\', ' + e.id + ')">Edit</div><div class="swipe-delete" onclick="window.app.removeGiftFromEvent(' + e.id + ', ' + g.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\')">Delete</div></div>').join('') : '<p style="color: var(--color-text-muted); font-size: 12px; margin: 4px 0 0 0;">No gifts assigned</p>') + '</div><button onclick="const dropdown = document.getElementById(\'gift_dropdown_' + e.id + '_' + idx + '\'); if(dropdown) { dropdown.style.display = dropdown.style.display === \'none\' ? \'block\' : \'none\'; }" style="background-color: var(--color-accent); color: white; border: none; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 16px; font-weight: bold; margin-left: 8px; flex-shrink: 0; margin-top: 0;">+</button></div><div class="swipe-edit" onclick="window.app.editPersonBudgetInEvent(' + e.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\')">Edit</div>' + (e.type !== 'birthday' ? '<div class="swipe-delete" onclick="window.app.removePersonFromEvent(' + e.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\')">Delete</div>' : '') + '</div></div>';
+                                html += '<div style="margin-bottom: 12px;"><div class="mb-2 swipe-item" data-swipe-item style="position: relative;"><div class="swipe-item-content" style="position: relative; display: flex; align-items: flex-start; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--color-border);"><div style="flex: 1; min-width: 0;"><p style="color: var(--color-text); font-size: 14px; margin: 0; font-weight: 500;">' + p.name + '</p><p style="color: var(--color-text-muted); font-size: 11px; margin: 2px 0 0 0;">' + personBudgetDisplay + ' | <span onclick="window.app.togglePersonFinished(' + e.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\')" style="cursor: pointer; text-decoration: underline; color: ' + (p.finished ? 'var(--color-success)' : 'var(--color-text-muted)') + ';">' + (p.finished ? 'Finished' : 'Mark finished') + '</span></p>' + (assignedGifts.length > 0 ? assignedGifts.map((g, gidx) => '<div class="swipe-item" data-swipe-item style="position: relative; margin-top: 4px;"><div class="swipe-item-content" style="display: flex; justify-content: space-between; align-items: center; padding: 4px; background-color: var(--color-secondary); border-radius: 3px;"><span style="color: var(--color-text); font-size: 12px;">' + g.giftName + ' (£' + this.getGiftCostForPerson(g, e.id, p.name).toFixed(2) + (g.splits && g.splits.length ? ' share of £' + g.price.toFixed(2) : '') + ') - ' + g.status + '</span></div><div class="swipe-edit" onclick="window.app.editGiftStatus(' + g.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\', ' + e.id + ')">Edit</div><div class="swipe-delete" onclick="window.app.removeGiftFromEvent(' + e.id + ', ' + g.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\')">Delete</div></div>').join('') : '<p style="color: var(--color-text-muted); font-size: 12px; margin: 4px 0 0 0;">No gifts assigned</p>') + '</div><button onclick="const dropdown = document.getElementById(\'gift_dropdown_' + e.id + '_' + idx + '\'); if(dropdown) { dropdown.style.display = dropdown.style.display === \'none\' ? \'block\' : \'none\'; }" style="background-color: var(--color-accent); color: white; border: none; width: 40px; height: 40px; border-radius: 10px; cursor: pointer; font-size: 20px; font-weight: bold; margin-left: 8px; flex-shrink: 0; margin-top: 0;">+</button></div><div class="swipe-edit" onclick="window.app.editPersonBudgetInEvent(' + e.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\')">Edit</div>' + (e.type !== 'birthday' ? '<div class="swipe-delete" onclick="window.app.removePersonFromEvent(' + e.id + ', \'' + (p.name.replace(/'/g, "\\'")) + '\')">Delete</div>' : '') + '</div></div>';
                                 
                                 // Hidden dropdown for selecting gift - always show it so + button works
                                 const safePersonNameForGift = p.name.replace(/'/g, "\\'");
                                 if (availableGifts.length > 0) {
-                                    html += '<div id="gift_dropdown_' + e.id + '_' + idx + '" style="display: none; padding: 8px 0; margin-bottom: 8px;"><select id="eg_select_' + e.id + '_' + idx + '" class="w-full p-2 rounded border" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text); font-size: 12px; margin-bottom: 6px;"><option value="">Select a gift...</option>' + availableGifts.map(g => '<option value="' + g.id + '">' + g.giftName + ' (£' + g.price.toFixed(2) + ')</option>').join('') + '</select><button onclick="const sel = document.getElementById(\'eg_select_' + e.id + '_' + idx + '\'); const gid = sel.value; if(gid) { window.app.addGiftToEvent(' + e.id + ', parseInt(gid), \'' + safePersonNameForGift + '\'); document.getElementById(\'gift_dropdown_' + e.id + '_' + idx + '\').style.display = \'none\'; }" class="w-full px-3 py-2 rounded text-sm mb-2" style="background-color: var(--color-primary); color: white; font-size: 12px;">Add Gift</button><button onclick="document.getElementById(\'gift_dropdown_' + e.id + '_' + idx + '\').style.display = \'none\'; window.app.toggleAddGift(\'' + safePersonNameForGift + '\', ' + e.id + ')" class="w-full px-3 py-2 rounded text-sm" style="background-color: var(--color-accent); color: white; font-size: 12px;">+ Create new gift</button></div>';
+                                    html += '<div id="gift_dropdown_' + e.id + '_' + idx + '" style="display: none; padding: 8px 0; margin-bottom: 8px;"><input type="text" placeholder="Search gifts" oninput="window.app.refreshGiftPicker(' + e.id + ', ' + idx + ', \'' + safePersonNameForGift + '\', this.value)" class="w-full p-2 rounded border" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text); font-size: 16px; margin-bottom: 6px;"><select id="eg_select_' + e.id + '_' + idx + '" class="w-full p-2 rounded border" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text); font-size: 12px; margin-bottom: 6px;"><option value="">Select a gift...</option>' + availableGifts.map(g => '<option value="' + g.id + '">' + g.giftName + ' (£' + g.price.toFixed(2) + ')</option>').join('') + '</select><button onclick="const sel = document.getElementById(\'eg_select_' + e.id + '_' + idx + '\'); const gid = sel.value; if(gid) { window.app.addGiftToEvent(' + e.id + ', parseInt(gid), \'' + safePersonNameForGift + '\'); document.getElementById(\'gift_dropdown_' + e.id + '_' + idx + '\').style.display = \'none\'; }" class="w-full px-3 py-2 rounded text-sm mb-2" style="background-color: var(--color-primary); color: white; font-size: 12px;">Add Gift</button><button onclick="document.getElementById(\'gift_dropdown_' + e.id + '_' + idx + '\').style.display = \'none\'; window.app.toggleAddGift(\'' + safePersonNameForGift + '\', ' + e.id + ')" class="w-full px-3 py-2 rounded text-sm" style="background-color: var(--color-accent); color: white; font-size: 12px;">+ Create new gift</button></div>';
                                 } else {
                                     html += '<div id="gift_dropdown_' + e.id + '_' + idx + '" style="display: none; padding: 8px 0; margin-bottom: 8px;"><p style="color: var(--color-text-muted); font-size: 12px; margin-bottom: 6px;">No gifts available to assign</p><button onclick="document.getElementById(\'gift_dropdown_' + e.id + '_' + idx + '\').style.display = \'none\'; window.app.toggleAddGift(\'' + safePersonNameForGift + '\', ' + e.id + ')" class="w-full px-3 py-2 rounded text-sm" style="background-color: var(--color-accent); color: white; font-size: 12px;">+ Create new gift</button></div>';
                                 }
@@ -2803,7 +3134,7 @@ class GiftTracker {
                 + (expanded ? '<div style="padding-bottom: 12px;">' + contentHtml + '</div>' : '');
         };
 
-        const dataContent = '<div class="space-y-3" style="margin-top: 6px;"><label class="w-full py-3 px-4 rounded-lg border text-left cursor-pointer" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text); display: block;"><input type="file" accept=".csv,.xlsx" onchange="window.app.importData(this.files[0])" style="display: none;"><span style="display: inline-flex; align-items: center; gap: 6px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>Import Data</span><p class="text-xs mt-1" style="color: var(--color-text-muted);">Upload CSV or XLSX file</p></label><button onclick="window.app.showPasteModal(); return false;" class="w-full py-3 px-4 rounded-lg border text-left" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text); text-align: left; cursor: pointer;"><span style="display: inline-flex; align-items: center; gap: 6px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path></svg>Paste Data</span><p class="text-xs mt-1" style="color: var(--color-text-muted);">Copy from Excel and paste here</p></button><button onclick="const y = prompt(\'Enter year:\'); if(y) window.app.createAllEventsForYear(y)" class="w-full py-3 px-4 rounded-lg border text-left" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><span style="display: inline-flex; align-items: center; gap: 6px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>Auto-Generate Events</span><p class="text-xs mt-1" style="color: var(--color-text-muted);">Create all birthday and Christmas events for a year</p></button><button onclick="window.app.exportToCSV()" class="w-full py-3 px-4 rounded-lg border text-left" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><span style="display: inline-flex; align-items: center; gap: 6px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>Export Data as CSV</span><p class="text-xs mt-1" style="color: var(--color-text-muted);">Download all your data</p></button></div>';
+        const dataContent = '<div class="space-y-3" style="margin-top: 6px;"><label class="w-full py-3 px-4 rounded-lg border text-left cursor-pointer" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text); display: block;"><input type="file" accept=".csv,.xlsx,.json" onchange="window.app.importData(this.files[0])" style="display: none;"><span style="display: inline-flex; align-items: center; gap: 6px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>Import Data</span><p class="text-xs mt-1" style="color: var(--color-text-muted);">Upload CSV or XLSX file</p></label><button onclick="window.app.showPasteModal(); return false;" class="w-full py-3 px-4 rounded-lg border text-left" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text); text-align: left; cursor: pointer;"><span style="display: inline-flex; align-items: center; gap: 6px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path></svg>Paste Data</span><p class="text-xs mt-1" style="color: var(--color-text-muted);">Copy from Excel and paste here</p></button><button onclick="window.app.showPromptModal(\'Year\', \'\', (y) => { if (y) window.app.createAllEventsForYear(y); }, \'Auto-generate events\')" class="w-full py-3 px-4 rounded-lg border text-left" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><span style="display: inline-flex; align-items: center; gap: 6px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>Auto-Generate Events</span><p class="text-xs mt-1" style="color: var(--color-text-muted);">Create all birthday and Christmas events for a year</p></button><button onclick="window.app.exportBackup()" class="w-full py-3 px-4 rounded-lg border text-left" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><span style="display: inline-flex; align-items: center; gap: 6px;">Download full backup (JSON)</span><p class="text-xs mt-1" style="color: var(--color-text-muted);">Everything, including split gifts. Restore it with Import.</p></button><button onclick="window.app.exportToCSV()" class="w-full py-3 px-4 rounded-lg border text-left" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><span style="display: inline-flex; align-items: center; gap: 6px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>Export Data as CSV</span><p class="text-xs mt-1" style="color: var(--color-text-muted);">Download all your data</p></button></div>';
 
         let shopsContent = '<div style="background-color: var(--color-bg); border-radius: 12px; padding: 6px;">';
         if (this.shops.length === 0) {
@@ -3011,10 +3342,30 @@ class GiftTracker {
 
         document.getElementById('app').innerHTML = html;
         this.initSwipeHandlers();
+        this.updateSplitTotal('addGiftSplits');
     }
 }
 
+// Undo support for destructive actions
+(function () {
+    const labels = { deletePerson: 'Person deleted', deleteEvent: 'Event deleted', removeGiftFromEvent: 'Gift removed', removePersonFromEvent: 'Person removed', deleteMessageFromEvent: 'Message deleted', deleteShop: 'Shop deleted', deleteGift: 'Gift deleted', deleteOtherGiver: 'Giver deleted', deleteReceivedGift: 'Received gift deleted', unlinkGiftFromPerson: 'Gift unlinked' };
+    Object.keys(labels).forEach(name => {
+        const orig = GiftTracker.prototype[name];
+        if (typeof orig !== 'function') return;
+        GiftTracker.prototype[name] = function (...args) {
+            const before = this.snapshotData();
+            const r = orig.apply(this, args);
+            if (this.snapshotData() !== before) this.showToast(labels[name], () => this.restoreSnapshot(before));
+            return r;
+        };
+    });
+})();
+
 window.app = new GiftTracker();
+// Non-blocking replacements for native alert(); long messages get a dialog
+window.alert = (m) => { const msg = String(m); if (msg.length > 140 || msg.includes('\n')) window.app.showDialog('', msg, [{ label: 'OK', primary: true }]); else window.app.showToast(msg); };
+// Show the decimal keypad on phones for every number field
+new MutationObserver(() => { document.querySelectorAll('input[type=number]:not([inputmode])').forEach(i => i.setAttribute('inputmode', 'decimal')); }).observe(document.body, { childList: true, subtree: true });
     </script>
 </body>
 </html>
