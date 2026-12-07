@@ -127,6 +127,15 @@
         .p-switch-track::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .15s; }
         .p-switch:checked + .p-switch-track { background: var(--color-primary); }
         .p-switch:checked + .p-switch-track::after { transform: translateX(18px); }
+        .reporting-tab .rounded-lg.border { border: none !important; border-radius: 14px; box-shadow: 0 1px 3px rgba(16,24,40,0.08); }
+        .reporting-tab .text-xs.font-bold { text-transform: uppercase; letter-spacing: 0.04em; font-weight: 600; }
+        .reporting-tab .text-lg.font-bold { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+        input.w-full.p-2, select.w-full.p-2, textarea.w-full.p-2, select.flex-1.p-2 { padding: 12px !important; border-radius: 10px !important; font-size: 16px !important; border: 1px solid var(--color-border); background-color: var(--color-surface); color: var(--color-text); box-sizing: border-box; }
+        button.px-4.py-2.rounded, button.px-3.py-2.rounded { border-radius: 10px !important; padding: 11px 18px !important; font-size: 15px !important; font-weight: 600; }
+        button.w-full.px-3.py-2.rounded { padding: 12px !important; font-size: 14px !important; }
+        input[type="checkbox"]:not(.p-switch) { width: 20px; height: 20px; accent-color: var(--color-primary); vertical-align: middle; }
+        .swipe-item.swipe-partial .swipe-item-content { transform: none !important; }
+        .swipe-item.swipe-partial .swipe-edit, .swipe-item.swipe-partial .swipe-delete { bottom: auto; height: var(--hh, 60px); z-index: 10; }
         .swipe-more.person { top: 12px; }
         .swipe-more.center { top: 50%; transform: translateY(-50%); width: 32px; height: 32px; }
         input, select, textarea { font-size: 16px; }
@@ -357,20 +366,26 @@ class GiftTracker {
                         // Stop propagation for nested items
                         e.stopPropagation();
                     }
-                    if (swipeDistance > 50) {
-                        // Swipe left - show delete
-                        if (touchStartX - touchEndX > 50) {
-                            el.classList.remove('swiped-right');
-                            el.classList.add('swiped-left');
-                        }
-                        // Swipe right - show edit
-                        else if (touchEndX - touchStartX > 50) {
-                            el.classList.remove('swiped-left');
-                            el.classList.add('swiped-right');
-                        }
-                    } else {
-                        // Tap or small swipe - close/reset
+                    // Expanded top-level cards: only the header row slides, not the whole card
+                    const content = el.querySelector(':scope > .swipe-item-content');
+                    const tallTop = !(el.parentElement && el.parentElement.closest('[data-swipe-item]')) && el.offsetHeight > 160 && content;
+                    const head = tallTop ? (content.querySelector('[data-swipe-head]') || content.firstElementChild) : null;
+                    const setState = (cls) => {
                         el.classList.remove('swiped-left', 'swiped-right');
+                        if (cls) el.classList.add(cls);
+                        if (head) {
+                            el.classList.add('swipe-partial');
+                            const hb = head.getBoundingClientRect(), eb = el.getBoundingClientRect();
+                            el.style.setProperty('--hh', Math.max(48, hb.bottom - eb.top + 10) + 'px');
+                            head.style.transition = 'transform 0.3s ease-out';
+                            head.style.transform = cls === 'swiped-right' ? 'translateX(60px)' : (cls === 'swiped-left' ? 'translateX(-60px)' : '');
+                        }
+                    };
+                    if (swipeDistance > 50) {
+                        if (touchStartX - touchEndX > 50) setState('swiped-left');
+                        else if (touchEndX - touchStartX > 50) setState('swiped-right');
+                    } else {
+                        setState(null);
                     }
                 });
                 this.addMoreButton(el);
@@ -1880,6 +1895,53 @@ class GiftTracker {
     updateReceivedGift(id, updates) { const g = this.receivedGifts.find(x => x.id === id); if (g) { if ('eventId' in updates) updates.eventId = this.validateEventId(updates.eventId); Object.assign(g, updates); } this.saveData(); this.render(); }
     deleteReceivedGift(id) { this.receivedGifts = this.receivedGifts.filter(g => g.id !== id); this.saveData(); this.render(); }
     expandReceivedGift(id) { this.expandedReceivedGift = this.expandedReceivedGift === id ? null : id; this.editingReceivedGift = null; this.render(); }
+    editReceivedGiftSheet(id) {
+        const g = this.receivedGifts.find(x => x.id === id);
+        if (!g) return;
+        const event = g.eventId ? this.events.find(e => e.id === g.eventId) : null;
+        const relevantPeople = event ? this.getRelevantPeopleForEvent(event) : [];
+        const esc = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+        const inp = 'width: 100%; padding: 12px; border: 1px solid var(--color-border); border-radius: 10px; font-size: 16px; box-sizing: border-box; background: var(--color-surface); color: var(--color-text);';
+        const lab = 'display: block; margin: 0 0 6px 0; font-size: 12px; font-weight: 500; color: var(--color-text-muted);';
+        const f = (label, h) => '<div style="margin-bottom: 14px;"><label style="' + lab + '">' + label + '</label>' + h + '</div>';
+        const evOpts = '<option value="">None</option>' + this.getReceivedGiftsRelevantEvents(g.receivedByPersonName).map(e => '<option value="' + e.id + '"' + (g.eventId === e.id ? ' selected' : '') + '>' + e.name + '</option>').join('');
+        const body = f('Gift name', '<input type="text" id="erg_name" value="' + esc(g.giftName) + '" style="' + inp + '">')
+            + f('From', '<select id="erg_from" onchange="document.getElementById(\'erg_fromtext\').style.display = this.value === \'__new__\' ? \'block\' : \'none\';" style="' + inp + '">' + this.renderGiverSelectOptions(g.giverType + ':' + g.giverId) + '</select><input type="text" id="erg_fromtext" placeholder="Their name" style="' + inp + ' display: none; margin-top: 8px;">')
+            + '<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">' + f('Event', '<select id="erg_event" style="' + inp + '">' + evOpts + '</select>') + f('Value (£)', '<input type="number" inputmode="decimal" id="erg_price" value="' + esc(g.price || '') + '" placeholder="0" style="' + inp + '">') + '</div>'
+            + (relevantPeople.length > 1 ? f('Received by', '<select id="erg_receivedby" style="' + inp + '"><option value="">None</option>' + relevantPeople.map(n => '<option value="' + esc(n) + '"' + (g.receivedByPersonName === n ? ' selected' : '') + '>' + n + '</option>').join('') + '</select>') : '')
+            + f('Notes', '<textarea id="erg_notes" rows="3" style="' + inp + '">' + esc(g.notes) + '</textarea>')
+            + '<label for="erg_thanks" style="display: flex; align-items: center; justify-content: space-between; padding: 11px 0; font-size: 15px; color: var(--color-text); cursor: pointer;">Thank you sent<span style="position: relative; width: 46px; height: 28px; flex-shrink: 0;"><input type="checkbox" id="erg_thanks" class="p-switch" ' + (g.thankYouSent ? 'checked' : '') + '><span class="p-switch-track"></span></span></label>';
+        const modal = document.createElement('div');
+        modal.setAttribute('data-modal-overlay', 'true');
+        modal.style.cssText = 'position: fixed; inset: 0; background-color: rgba(0,0,0,0.5); display: flex; align-items: flex-end; justify-content: center; z-index: 1000;';
+        const dialog = document.createElement('div');
+        dialog.style.cssText = 'background: var(--color-surface); border-radius: 16px 16px 0 0; width: 100%; max-width: 480px; max-height: 92vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 -4px 16px rgba(0,0,0,0.15);';
+        dialog.innerHTML = '<div style="padding: 10px 16px 8px 16px; flex-shrink: 0;"><div style="width: 36px; height: 4px; border-radius: 2px; background: var(--color-border); margin: 0 auto 10px auto;"></div><div style="display: flex; align-items: center; justify-content: space-between;"><h3 style="font-size: 17px; font-weight: 600; color: var(--color-text); margin: 0;">Edit received gift</h3><button type="button" aria-label="Close" onclick="document.querySelector(\'[data-modal-overlay]\').remove();" style="border: none; background: none; font-size: 26px; line-height: 1; width: 36px; height: 36px; color: var(--color-text-muted); cursor: pointer;">&times;</button></div></div>'
+            + '<div style="overflow-y: auto; padding: 8px 16px 12px 16px; flex: 1;">' + body + '</div>'
+            + '<div style="display: flex; gap: 10px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)) 16px; border-top: 1px solid var(--color-border); flex-shrink: 0;"><button type="button" onclick="document.querySelector(\'[data-modal-overlay]\').remove();" style="flex: 1; padding: 13px; border: none; border-radius: 12px; background: var(--color-secondary); color: var(--color-text); font-size: 16px; font-weight: 600; cursor: pointer;">Cancel</button><button type="button" onclick="window.app.saveReceivedGiftSheet(' + id + ');" style="flex: 1; padding: 13px; border: none; border-radius: 12px; background: var(--color-primary); color: var(--color-primary-text); font-size: 16px; font-weight: 600; cursor: pointer;">Save</button></div>';
+        modal.appendChild(dialog);
+        document.body.appendChild(modal);
+        modal.addEventListener('click', (ev) => { if (ev.target === modal) modal.remove(); });
+    }
+    saveReceivedGiftSheet(id) {
+        const g = this.receivedGifts.find(x => x.id === id);
+        if (!g) return;
+        const v = x => document.getElementById(x);
+        const name = v('erg_name').value.trim();
+        if (!name) { this.showToast('Gift name is required'); return; }
+        const fromSel = v('erg_from').value;
+        let giverType, giverId;
+        if (fromSel === '__new__') {
+            const resolved = this.findOrCreateGiverByName(v('erg_fromtext').value, true);
+            if (!resolved) { this.showToast('Enter a name'); return; }
+            giverType = resolved.giverType; giverId = resolved.giverId;
+        } else { const parts = fromSel.split(':'); giverType = parts[0]; giverId = parseInt(parts[1]); }
+        const rb = v('erg_receivedby');
+        const receivedBy = rb ? rb.value : g.receivedByPersonName;
+        const ov = document.querySelector('[data-modal-overlay]');
+        this.updateReceivedGift(id, { giftName: name, giverType, giverId, eventId: parseInt(v('erg_event').value) || null, price: parseFloat(v('erg_price').value) || 0, notes: v('erg_notes').value, thankYouSent: v('erg_thanks').checked, receivedByPersonName: receivedBy || null });
+        if (ov) ov.remove();
+    }
     toggleEditReceivedGift(id) { this.editingReceivedGift = this.editingReceivedGift === id ? null : id; this.render(); }
     toggleReceivedThankYou(id) { const g = this.receivedGifts.find(x => x.id === id); if (g) { g.thankYouSent = !g.thankYouSent; this.saveData(); this.render(); } }
     renderGiverSelectOptions(selectedValue) {
@@ -1931,7 +1993,8 @@ class GiftTracker {
     renderGivenGiftItem(g) {
         const isExp = this.expandedGift === g.id;
         const isEdit = this.editingGift === g.id;
-        let html = '<div class="mb-3 swipe-item" data-swipe-item data-gift-id="' + g.id + '"><div class="swipe-item-content p-4 rounded-lg border overflow-hidden" style="background-color: var(--color-surface); border-color: var(--color-border);"><div class="flex-1"><button onclick="window.app.expandGift(' + g.id + ')" class="w-full text-left"><h3 class="font-semibold" style="color: var(--color-text);">' + g.giftName + '</h3><p class="text-sm" style="color: var(--color-text-muted);">£' + g.price.toFixed(2) + ' • ' + g.personName + ' • ' + g.status + (g.splits && g.splits.length > 1 ? ' <span style="background-color: var(--color-secondary); color: var(--color-primary); padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;">Split · ' + new Set(g.splits.map(sp => sp.personName)).size + ' people</span>' : '') + '</p></button>';
+        const stB = { idea: ['#F1F5F9', '#64748B'], planned: ['#DBEAFE', '#2563EB'], bought: ['#FEF3C7', '#B45309'], wrapped: ['#EDE9FE', '#6D28D9'], gifted: ['#D1FAE5', '#047857'] };
+        let html = '<div class="mb-3 swipe-item" data-swipe-item data-gift-id="' + g.id + '"><div class="swipe-item-content p-4 rounded-lg border overflow-hidden" style="background-color: var(--color-surface); border-color: var(--color-border);"><div class="flex-1"><button data-swipe-head onclick="window.app.expandGift(' + g.id + ')" class="w-full text-left" style="display: block; background: none; border: none; padding: 0;"><div style="display: flex; justify-content: space-between; align-items: baseline; gap: 10px;"><h3 class="font-semibold" style="color: var(--color-text); margin: 0; font-size: 16px; min-width: 0;">' + g.giftName + '</h3><span style="font-size: 15px; font-weight: 600; color: var(--color-text); flex-shrink: 0;">£' + g.price.toFixed(2) + '</span></div><div style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-top: 6px;"><span style="font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 999px; text-transform: capitalize; background: ' + (stB[g.status] || stB.idea)[0] + '; color: ' + (stB[g.status] || stB.idea)[1] + ';">' + g.status + '</span><span style="font-size: 13px; color: var(--color-text-muted);">' + (g.personName || 'Unassigned') + '</span>' + (g.splits && g.splits.length > 1 ? '<span style="background-color: var(--color-secondary); color: var(--color-primary); padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600;">Split · ' + new Set(g.splits.map(sp => sp.personName)).size + ' people</span>' : '') + '</div></button>';
         if (isExp) {
             const event = this.events.find(e => e.id === g.eventId);
             if (isEdit) {
@@ -1939,16 +2002,16 @@ class GiftTracker {
                 const editPersonEvents = editPersonName ? this.getPickableEvents(editPersonName, g.eventId) : [];
                 html += '<div class="mt-3 pt-3 border-t" style="border-color: var(--color-border);"><input type="text" id="eg_name_' + g.id + '" value="' + g.giftName + '" placeholder="Gift name" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><select id="eg_person_' + g.id + '" onchange="window.app.render()" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="">Select Person (optional)</option>' + this.getGiftablePeople().map(p => '<option value="' + p.fullName + '"' + (g.personName === p.fullName ? ' selected' : '') + '>' + p.fullName + '</option>').join('') + '</select>' + (editPersonName ? this.renderEventPickFilter('single') + '<select id="eg_event_' + g.id + '" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="">Select Event (optional)</option>' + editPersonEvents.map(e => '<option value="' + e.id + '"' + (g.eventId === e.id ? ' selected' : '') + '>' + e.name + '</option>').join('') + '</select>' : '') + '<input type="number" id="eg_price_' + g.id + '" value="' + g.price + '" placeholder="Price" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><input type="text" id="eg_url_' + g.id + '" value="' + g.url + '" placeholder="URL" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><div class="flex gap-2 mb-2"><select id="eg_shop_' + g.id + '" class="flex-1 p-2 rounded border" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="">Select Shop</option>' + this.shops.map(s => '<option value="' + s + '"' + (g.shop === s ? ' selected' : '') + '>' + s + '</option>').join('') + '</select><button onclick="window.app.showPromptModal(\'Shop name\', \'\', (shop) => { if (shop) window.app.addShop(shop); }, \'Add Shop\')" class="px-3 py-2 rounded text-white" style="background-color: var(--color-primary); color: var(--color-primary-text);">+</button></div><textarea id="eg_notes_' + g.id + '" placeholder="Notes" class="w-full p-2 rounded border mb-2" rows="2" style="background-color: var(--color-surface); border-color: var(--color-border);">' + g.notes + '</textarea><select id="eg_status_' + g.id + '" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><option value="idea"' + (g.status === 'idea' ? ' selected' : '') + '>Idea</option><option value="planned"' + (g.status === 'planned' ? ' selected' : '') + '>Planned</option><option value="bought"' + (g.status === 'bought' ? ' selected' : '') + '>Bought</option><option value="wrapped"' + (g.status === 'wrapped' ? ' selected' : '') + '>Wrapped</option><option value="gifted"' + (g.status === 'gifted' ? ' selected' : '') + '>Gifted</option></select><button onclick="const eventEl = document.getElementById(\'eg_event_' + g.id + '\'); window.app.updateGift(' + g.id + ', {giftName: document.getElementById(\'eg_name_' + g.id + '\').value, personName: document.getElementById(\'eg_person_' + g.id + '\').value, eventId: eventEl ? parseInt(eventEl.value) || null : null, price: parseFloat(document.getElementById(\'eg_price_' + g.id + '\').value) || 0, url: document.getElementById(\'eg_url_' + g.id + '\').value, shop: document.getElementById(\'eg_shop_' + g.id + '\').value, notes: document.getElementById(\'eg_notes_' + g.id + '\').value, status: document.getElementById(\'eg_status_' + g.id + '\').value}); window.app.editingGift = null; window.app.render();" class="px-4 py-2 rounded text-white mr-2" style="background-color: var(--color-primary); color: var(--color-primary-text);">Save</button><button onclick="window.app.toggleEditGift(' + g.id + ')" class="px-4 py-2 rounded mr-2" style="background-color: var(--color-secondary); color: var(--color-text);">Cancel</button><button onclick="window.app.editGiftStatus(' + g.id + ')" class="px-4 py-2 rounded" style="background-color: var(--color-secondary); color: var(--color-primary);">Split cost</button></div>';
             } else {
-                html += '<div class="mt-3 pt-3 border-t" style="border-color: var(--color-border);"><div class="p-2 rounded mb-2 border" style="background-color: var(--color-secondary); border-color: var(--color-border);"><p class="text-xs" style="color: var(--color-text-muted);">Event</p><p style="color: var(--color-text);">' + (event ? event.name : 'No event') + '</p></div>';
-                if (g.url) {
-                    html += '<div class="p-2 rounded mb-2 border" style="background-color: var(--color-secondary); border-color: var(--color-border);"><p class="text-xs" style="color: var(--color-text-muted);">URL</p><p><a href="' + g.url + '" target="_blank" style="color: var(--color-accent);">View link</a></p></div>';
+                const cell = (label, value) => '<div style="padding: 10px 12px; border-radius: 10px; background: var(--color-secondary);"><p style="margin: 0; font-size: 11px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; color: var(--color-text-muted);">' + label + '</p><p style="margin: 3px 0 0 0; font-size: 15px; color: var(--color-text); overflow-wrap: anywhere;">' + value + '</p></div>';
+                const wide = (label, value) => '<div style="margin-top: 8px;">' + cell(label, value) + '</div>';
+                const cells = [cell('Event', event ? event.name : 'No event'), cell('Shop', g.shop || '—')];
+                html += '<div style="margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--color-border);"><div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">' + cells.join('') + '</div>';
+                if (g.url) html += wide('Link', '<a href="' + g.url + '" target="_blank" rel="noopener" style="color: var(--color-accent);">View link</a>');
+                if (g.notes) html += wide('Notes', g.notes);
+                if (g.splits && g.splits.length > 1) {
+                    html += '<div style="margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: var(--color-secondary);"><p style="margin: 0 0 6px 0; font-size: 11px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; color: var(--color-text-muted);">Split cost</p>' + g.splits.map(sp => { const ev = this.events.find(x => x.id === sp.eventId); return '<div style="display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; font-size: 14px; color: var(--color-text);"><span>' + sp.personName + (ev ? ' <span style="color: var(--color-text-muted);">· ' + ev.name + '</span>' : '') + '</span><span>£' + (parseFloat(sp.amount) || 0).toFixed(2) + '</span></div>'; }).join('') + '</div>';
                 }
-                if (g.notes) {
-                    html += '<div class="p-2 rounded mb-2 border" style="background-color: var(--color-secondary); border-color: var(--color-border);"><p class="text-xs" style="color: var(--color-text-muted);">Notes</p><p style="color: var(--color-text);">' + g.notes + '</p></div>';
-                }
-                if (g.shop) {
-                    html += '<div class="p-2 rounded mb-2 border" style="background-color: var(--color-secondary); border-color: var(--color-border);"><p class="text-xs" style="color: var(--color-text-muted);">Shop</p><p style="color: var(--color-text);">' + g.shop + '</p></div>';
-                }
+                html += '<div style="display: flex; gap: 20px; margin-top: 12px;"><button type="button" onclick="window.app.editGiftStatus(' + g.id + ', \'\', null)" style="border: none; background: none; padding: 6px 0; font-size: 14px; font-weight: 600; color: var(--color-primary); cursor: pointer;">Edit</button><button type="button" onclick="window.app.showDuplicateSheet(' + g.id + ')" style="border: none; background: none; padding: 6px 0; font-size: 14px; font-weight: 600; color: var(--color-primary); cursor: pointer;">Duplicate</button></div></div>';
             }
         }
         html += '</div></div><div class="swipe-edit" onclick="window.app.editGiftStatus(' + g.id + ', \'\', null)">Edit</div><div class="swipe-delete" onclick="window.app.deleteGift(' + g.id + ')">Delete</div></div>';
@@ -2030,7 +2093,7 @@ class GiftTracker {
         const event = g.eventId ? this.events.find(e => e.id === g.eventId) : null;
         const giverInfo = this.getGiverInfo(g);
         const relevantPeopleForEdit = event ? this.getRelevantPeopleForEvent(event) : [];
-        let html = '<div class="mb-3 swipe-item" data-swipe-item data-received-gift-id="' + g.id + '"><div class="swipe-item-content p-4 rounded-lg border overflow-hidden" style="background-color: var(--color-surface); border-color: var(--color-border);"><div class="flex-1"><button onclick="window.app.expandReceivedGift(' + g.id + ')" class="w-full text-left"><h3 class="font-semibold" style="color: var(--color-text);">' + g.giftName + '</h3><p class="text-sm" style="color: var(--color-text-muted);">' + (g.receivedByPersonName ? 'For ' + g.receivedByPersonName + ' • ' : '') + 'From ' + giverInfo.name + (g.price ? ' • £' + g.price.toFixed(2) : '') + ' • ' + (g.thankYouSent ? '<span style="color: var(--color-success); font-weight: 500;">Thanked</span>' : '<span style="color: var(--color-warning); font-weight: 500;">Not thanked</span>') + '</p></button>';
+        let html = '<div class="mb-3 swipe-item" data-swipe-item data-received-gift-id="' + g.id + '"><div class="swipe-item-content p-4 rounded-lg border overflow-hidden" style="background-color: var(--color-surface); border-color: var(--color-border);"><div class="flex-1"><button data-swipe-head onclick="window.app.expandReceivedGift(' + g.id + ')" class="w-full text-left" style="display: block; background: none; border: none; padding: 0;"><div style="display: flex; justify-content: space-between; align-items: baseline; gap: 10px;"><h3 class="font-semibold" style="color: var(--color-text); margin: 0; font-size: 16px; min-width: 0;">' + g.giftName + '</h3>' + (g.price ? '<span style="font-size: 15px; font-weight: 600; color: var(--color-text); flex-shrink: 0;">£' + g.price.toFixed(2) + '</span>' : '') + '</div><div style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-top: 6px;"><span style="font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: ' + (g.thankYouSent ? '#D1FAE5' : '#FEF3C7') + '; color: ' + (g.thankYouSent ? '#047857' : '#B45309') + ';">' + (g.thankYouSent ? 'Thanked' : 'Not thanked') + '</span><span style="font-size: 13px; color: var(--color-text-muted);">From ' + giverInfo.name + (g.receivedByPersonName ? ' · For ' + g.receivedByPersonName : '') + '</span></div></button>';
         if (isExp) {
             if (isEdit) {
                 const currentValue = g.giverType + ':' + g.giverId;
@@ -2047,16 +2110,16 @@ class GiftTracker {
                     + '<button onclick="window.app.toggleEditReceivedGift(' + g.id + ')" class="px-4 py-2 rounded" style="background-color: var(--color-secondary); color: var(--color-text);">Cancel</button>'
                     + '</div>';
             } else {
-                html += '<div class="mt-3 pt-3 border-t" style="border-color: var(--color-border);">';
-                html += '<div class="p-2 rounded mb-2 border" style="background-color: var(--color-secondary); border-color: var(--color-border);"><p class="text-xs" style="color: var(--color-text-muted);">Event</p><p style="color: var(--color-text);">' + (event ? event.name : 'No event') + '</p></div>';
-                if (g.receivedByPersonName) html += '<div class="p-2 rounded mb-2 border" style="background-color: var(--color-secondary); border-color: var(--color-border);"><p class="text-xs" style="color: var(--color-text-muted);">Received by</p><p style="color: var(--color-text);">' + g.receivedByPersonName + '</p></div>';
-                html += '<div class="p-2 rounded mb-2 border" style="background-color: var(--color-secondary); border-color: var(--color-border);"><p class="text-xs" style="color: var(--color-text-muted);">From</p><p style="color: var(--color-text);">' + giverInfo.name + (giverInfo.type === 'person' ? ' (linked to People)' : ' (Other Giver)') + '</p></div>';
-                if (g.notes) html += '<div class="p-2 rounded mb-2 border" style="background-color: var(--color-secondary); border-color: var(--color-border);"><p class="text-xs" style="color: var(--color-text-muted);">Notes</p><p style="color: var(--color-text);">' + g.notes + '</p></div>';
-                html += '<div class="mb-2"><input type="checkbox" id="rgt_' + g.id + '" ' + (g.thankYouSent ? 'checked' : '') + ' onchange="window.app.toggleReceivedThankYou(' + g.id + ')"><label for="rgt_' + g.id + '" style="color: var(--color-text); margin-left: 8px;"> Thank you sent</label></div>';
+                const cell = (label, value) => '<div style="padding: 10px 12px; border-radius: 10px; background: var(--color-secondary);"><p style="margin: 0; font-size: 11px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; color: var(--color-text-muted);">' + label + '</p><p style="margin: 3px 0 0 0; font-size: 15px; color: var(--color-text); overflow-wrap: anywhere;">' + value + '</p></div>';
+                const cells = [cell('Event', event ? event.name : 'No event'), cell('From', giverInfo.name + (giverInfo.type === 'person' ? '' : ' (other)'))];
+                if (g.receivedByPersonName) cells.push(cell('Received by', g.receivedByPersonName));
+                html += '<div style="margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--color-border);"><div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">' + cells.join('') + '</div>';
+                if (g.notes) html += '<div style="margin-top: 8px;">' + cell('Notes', g.notes) + '</div>';
+                html += '<label for="rgt_' + g.id + '" style="display: flex; align-items: center; justify-content: space-between; margin-top: 12px; padding: 4px 2px; font-size: 15px; color: var(--color-text); cursor: pointer;">Thank you sent<span style="position: relative; width: 46px; height: 28px; flex-shrink: 0;"><input type="checkbox" id="rgt_' + g.id + '" class="p-switch" ' + (g.thankYouSent ? 'checked' : '') + ' onchange="window.app.toggleReceivedThankYou(' + g.id + ')"><span class="p-switch-track"></span></span></label>';
                 html += '</div>';
             }
         }
-        html += '</div></div><div class="swipe-edit" onclick="window.app.expandReceivedGift(' + g.id + '); window.app.editingReceivedGift = ' + g.id + '; window.app.render();">Edit</div><div class="swipe-delete" onclick="window.app.deleteReceivedGift(' + g.id + ')">Delete</div></div>';
+        html += '</div></div><div class="swipe-edit" onclick="window.app.editReceivedGiftSheet(' + g.id + ')">Edit</div><div class="swipe-delete" onclick="window.app.deleteReceivedGift(' + g.id + ')">Delete</div></div>';
         return html;
     }
     areAllEventGiftsGifted(eid) { 
@@ -2943,7 +3006,7 @@ class GiftTracker {
                 const dateColor = this.getEventDateColor(e);
                 const isGroupEvent = e.people && e.people.length > 1;
                 const giftStatusBar = (isGroupEvent && (egifts.length > 0 || (e.people || []).some(pp => this.getPersonBudgetInEvent(e, pp) > 0))) ? this.renderGiftStatusBar(e) : '';
-                html += '<div class="mb-3 swipe-item" data-swipe-item data-event-id="' + e.id + '"><div class="swipe-item-content p-4 rounded-lg border" style="background-color: var(--color-surface); border-color: ' + borderColor + '; display: block; overflow: visible;"><button onclick="window.app.expandEvent(' + e.id + ')" class="w-full text-left" style="display: block; background: none; border: none; padding: 0; margin-bottom: 12px;"><h3 class="font-semibold" style="color: var(--color-text); margin: 0;">' + e.name + ' <em style="font-style: italic; color: ' + dateColor + '; font-weight: normal;">' + this.formatDateOrdinal(e.date) + '</em></h3>' + (isMessageOnly ? '<p class="text-sm" style="color: var(--color-text-muted); margin: 4px 0 0 0;">Message Only</p>' : isGivingHiddenBirthday ? '<p class="text-sm" style="color: var(--color-text-muted); margin: 4px 0 0 0;">Received gifts tracked below</p>' : '<div style="margin: 4px 0 0 0;"><div style="display: flex; justify-content: space-between; font-size: 13px; color: var(--color-text-muted);"><span>Budget £' + (e.totalBudget || 0).toFixed(2) + '</span><span>Spent £' + spent.toFixed(2) + '</span></div><div style="display: flex; justify-content: space-between; align-items: center; margin-top: 3px; font-size: 13px; color: var(--color-text-muted);"><span>' + egifts.length + ' gift' + (egifts.length !== 1 ? 's' : '') + '</span>' + budgetStatus + '</div>' + giftStatusBar + '</div>') + '</button>';
+                html += '<div class="mb-3 swipe-item" data-swipe-item data-event-id="' + e.id + '"><div class="swipe-item-content p-4 rounded-lg border" style="background-color: var(--color-surface); border-color: ' + borderColor + '; display: block; overflow: visible;"><button data-swipe-head onclick="window.app.expandEvent(' + e.id + ')" class="w-full text-left" style="display: block; background: none; border: none; padding: 0; margin-bottom: 12px;"><h3 class="font-semibold" style="color: var(--color-text); margin: 0;">' + e.name + ' <em style="font-style: italic; color: ' + dateColor + '; font-weight: normal;">' + this.formatDateOrdinal(e.date) + '</em></h3>' + (isMessageOnly ? '<p class="text-sm" style="color: var(--color-text-muted); margin: 4px 0 0 0;">Message Only</p>' : isGivingHiddenBirthday ? '<p class="text-sm" style="color: var(--color-text-muted); margin: 4px 0 0 0;">Received gifts tracked below</p>' : '<div style="margin: 4px 0 0 0;"><div style="display: flex; justify-content: space-between; font-size: 13px; color: var(--color-text-muted);"><span>Budget £' + (e.totalBudget || 0).toFixed(2) + '</span><span>Spent £' + spent.toFixed(2) + '</span></div><div style="display: flex; justify-content: space-between; align-items: center; margin-top: 3px; font-size: 13px; color: var(--color-text-muted);"><span>' + egifts.length + ' gift' + (egifts.length !== 1 ? 's' : '') + '</span>' + budgetStatus + '</div>' + giftStatusBar + '</div>') + '</button>';
                 if (isExp) {
                     html += '<div style="width: 100%; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--color-border);">';
                     if (!isMessageOnly && !isGivingHiddenBirthday) {
@@ -3201,6 +3264,9 @@ class GiftTracker {
     }
 
     renderReportingTab() {
+        return '<div class="reporting-tab">' + this.renderReportingInner() + '</div>';
+    }
+    renderReportingInner() {
         const outstanding = this.getOutstandingCounts();
         const year = this.reportingAllTime ? null : this.reportingYear;
         const s = this.getReportingStats(year);
