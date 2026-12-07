@@ -122,6 +122,11 @@
         .swipe-delete { position: absolute; right: 0; top: 0; bottom: 0; width: 60px; background-color: var(--color-error); display: none; align-items: center; justify-content: center; color: white; cursor: pointer; }
         .swipe-item.swiped-left .swipe-delete { display: flex; }
         .swipe-more { position: absolute; right: 4px; top: 6px; width: 36px; height: 36px; border: none; background: transparent; color: var(--color-text-muted); display: flex; align-items: center; justify-content: center; border-radius: 50%; cursor: pointer; z-index: 5; }
+        .p-switch { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; z-index: 2; }
+        .p-switch-track { position: absolute; inset: 0; border-radius: 14px; background: var(--color-border); transition: background .15s; }
+        .p-switch-track::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .15s; }
+        .p-switch:checked + .p-switch-track { background: var(--color-primary); }
+        .p-switch:checked + .p-switch-track::after { transform: translateX(18px); }
         .swipe-more.person { top: 12px; }
         .swipe-more.center { top: 50%; transform: translateY(-50%); width: 32px; height: 32px; }
         input, select, textarea { font-size: 16px; }
@@ -477,7 +482,17 @@ class GiftTracker {
             return nameMatch || fromMatch || eventMatch;
         });
     }
-    toggleAddPerson() { this.addingPerson = !this.addingPerson; this.render(); }
+    scrollToAddForm() {
+        setTimeout(() => {
+            let el = document.getElementById('pname') || document.getElementById('gname') || document.getElementById('rgname');
+            if (el) el = el.closest('.mb-4') || el;
+            else if (this.addingEvent) el = document.getElementById('tab-content');
+            if (!el) return;
+            el.style.scrollMarginTop = '84px';
+            el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        }, 30);
+    }
+    toggleAddPerson() { this.addingPerson = !this.addingPerson; this.render(); if (this.addingPerson) this.scrollToAddForm(); }
     addPerson(name, bday, year, likes, dislikes, notes, messageOnly, fyiOnly, category, includeInChristmas, birthdayBudget, christmasBudget) {
         if (!name || !bday || !year) return alert('Need name, birthday (DD-MM), year');
         this.people.push({ id: Math.max(...this.people.map(p => p.id), 0) + 1, fullName: name, birthday: bday, birthYear: parseInt(year), likes: likes || '', dislikes: dislikes || '', notes: notes || '', giftHistory: [], includeInChristmas: includeInChristmas || false, messageOnly: messageOnly || false, fyiOnly: fyiOnly || false, category: category || 'friend', birthdayBudget: birthdayBudget || '', christmasBudget: christmasBudget || '' });
@@ -486,6 +501,46 @@ class GiftTracker {
     deletePerson(id) { this.people = this.people.filter(p => p.id !== id); this.saveData(); this.render(); }
     updatePerson(id, updates) { const p = this.people.find(x => x.id === id); if (p) Object.assign(p, updates); this.saveData(); this.render(); }
     expandPerson(id) { this.expandedPerson = this.expandedPerson === id ? null : id; this.editingPerson = null; this.render(); }
+    editPersonSheet(id) {
+        const p = this.people.find(x => x.id === id);
+        if (!p) return;
+        const [bd, bm] = p.birthday.split('-');
+        const dob = p.birthYear + '-' + bm + '-' + bd;
+        const esc = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+        const inp = 'width: 100%; padding: 12px; border: 1px solid var(--color-border); border-radius: 10px; font-size: 16px; box-sizing: border-box; background: var(--color-surface); color: var(--color-text);';
+        const lab = 'display: block; margin: 0 0 6px 0; font-size: 12px; font-weight: 500; color: var(--color-text-muted);';
+        const f = (label, html) => '<div style="margin-bottom: 14px;"><label style="' + lab + '">' + label + '</label>' + html + '</div>';
+        const sw = (idv, label, on) => '<label for="' + idv + '" style="display: flex; align-items: center; justify-content: space-between; padding: 11px 0; border-bottom: 1px solid var(--color-border); font-size: 15px; color: var(--color-text); cursor: pointer;">' + label + '<span style="position: relative; width: 46px; height: 28px; flex-shrink: 0;"><input type="checkbox" id="' + idv + '" class="p-switch" ' + (on ? 'checked' : '') + '><span class="p-switch-track"></span></span></label>';
+        const body = f('Name', '<input type="text" id="pe_name" value="' + esc(p.fullName) + '" style="' + inp + '">')
+            + '<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">' + f('Birthday', '<input type="date" id="pe_bday" value="' + dob + '" style="' + inp + '">') + f('Category', '<select id="pe_cat" style="' + inp + '"><option value="friend"' + (p.category === 'friend' ? ' selected' : '') + '>Friend</option><option value="family"' + (p.category === 'family' ? ' selected' : '') + '>Family</option></select>') + '</div>'
+            + '<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">' + f('Birthday budget (£)', '<input type="number" inputmode="decimal" id="pe_bb" value="' + esc(p.birthdayBudget || '') + '" placeholder="0" style="' + inp + '">') + f('Christmas budget (£)', '<input type="number" inputmode="decimal" id="pe_cb" value="' + esc(p.christmasBudget || '') + '" placeholder="0" style="' + inp + '">') + '</div>'
+            + f('Likes', '<input type="text" id="pe_likes" value="' + esc(p.likes) + '" style="' + inp + '">')
+            + f('Dislikes', '<input type="text" id="pe_dislikes" value="' + esc(p.dislikes) + '" style="' + inp + '">')
+            + f('Notes', '<textarea id="pe_notes" rows="3" style="' + inp + '">' + esc(p.notes) + '</textarea>')
+            + '<div style="margin-top: 4px;">' + sw('pe_msg', 'Birthday message only', p.messageOnly) + sw('pe_fyi', 'FYI only', p.fyiOnly) + sw('pe_xmas', 'Include in Christmas', p.includeInChristmas) + '</div>';
+        const modal = document.createElement('div');
+        modal.setAttribute('data-modal-overlay', 'true');
+        modal.style.cssText = 'position: fixed; inset: 0; background-color: rgba(0,0,0,0.5); display: flex; align-items: flex-end; justify-content: center; z-index: 1000;';
+        const dialog = document.createElement('div');
+        dialog.style.cssText = 'background: var(--color-surface); border-radius: 16px 16px 0 0; width: 100%; max-width: 480px; max-height: 92vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 -4px 16px rgba(0,0,0,0.15);';
+        dialog.innerHTML = '<div style="padding: 10px 16px 8px 16px; flex-shrink: 0;"><div style="width: 36px; height: 4px; border-radius: 2px; background: var(--color-border); margin: 0 auto 10px auto;"></div><div style="display: flex; align-items: center; justify-content: space-between;"><h3 style="font-size: 17px; font-weight: 600; color: var(--color-text); margin: 0;">Edit person</h3><button type="button" aria-label="Close" onclick="document.querySelector(\'[data-modal-overlay]\').remove();" style="border: none; background: none; font-size: 26px; line-height: 1; width: 36px; height: 36px; color: var(--color-text-muted); cursor: pointer;">&times;</button></div></div>'
+            + '<div style="overflow-y: auto; padding: 8px 16px 12px 16px; flex: 1;">' + body + '</div>'
+            + '<div style="display: flex; gap: 10px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)) 16px; border-top: 1px solid var(--color-border); flex-shrink: 0;"><button type="button" onclick="document.querySelector(\'[data-modal-overlay]\').remove();" style="flex: 1; padding: 13px; border: none; border-radius: 12px; background: var(--color-secondary); color: var(--color-text); font-size: 16px; font-weight: 600; cursor: pointer;">Cancel</button><button type="button" onclick="window.app.savePersonSheet(' + id + ');" style="flex: 1; padding: 13px; border: none; border-radius: 12px; background: var(--color-primary); color: var(--color-primary-text); font-size: 16px; font-weight: 600; cursor: pointer;">Save</button></div>';
+        modal.appendChild(dialog);
+        document.body.appendChild(modal);
+        modal.addEventListener('click', (ev) => { if (ev.target === modal) modal.remove(); });
+    }
+    savePersonSheet(id) {
+        const v = x => document.getElementById(x);
+        const name = v('pe_name').value.trim();
+        if (!name) { this.showToast('Name is required'); return; }
+        const d = v('pe_bday').value;
+        if (!d) { this.showToast('Birthday is required'); return; }
+        const [y, m, dd] = d.split('-');
+        const m0 = document.querySelector('[data-modal-overlay]');
+        this.updatePerson(id, { fullName: name, birthday: dd + '-' + m, birthYear: parseInt(y), likes: v('pe_likes').value, dislikes: v('pe_dislikes').value, notes: v('pe_notes').value, category: v('pe_cat').value, birthdayBudget: v('pe_bb').value, christmasBudget: v('pe_cb').value, messageOnly: v('pe_msg').checked, fyiOnly: v('pe_fyi').checked, includeInChristmas: v('pe_xmas').checked });
+        if (m0) m0.remove();
+    }
     toggleEditPerson(id) { this.editingPerson = this.editingPerson === id ? null : id; this.render(); }
     formatDate(ddmm, year) {
         const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -579,7 +634,7 @@ class GiftTracker {
             return '25 Dec (Christmas)';
         }
     }
-    toggleAddEvent() { this.addingEvent = !this.addingEvent; this.eventType = null; this.render(); }
+    toggleAddEvent() { this.addingEvent = !this.addingEvent; this.eventType = null; this.render(); if (this.addingEvent) this.scrollToAddForm(); }
     selectEventType(type) { this.eventType = type; this.render(); }
     addCustomEvent(name, date, budget, person) {
         if (!name || !date) return alert('Event name and date required');
@@ -1435,6 +1490,7 @@ class GiftTracker {
             this.giftFormState = { giftName: '', person: personName || '', event: eventId || null, price: '', shop: '', notes: '', status: 'idea', url: '' };
         }
         this.render();
+        if (this.addingGift) this.scrollToAddForm();
     }
     renderAddGiftForm() {
         const selectedPerson = this.giftFormState.person;
@@ -1447,6 +1503,7 @@ class GiftTracker {
             this.receivedGiftFormState = { giftName: '', from: '', fromNewText: '', event: eventId || null, price: '', notes: '', thankYouSent: false, receivedBy: receivedByPersonName || '' };
         }
         this.render();
+        if (this.addingReceivedGift) this.scrollToAddForm();
     }
     getUnassignedReceivedGifts() { return this.receivedGifts.filter(g => !g.eventId); }
     assignReceivedGiftToEvent(eventId, giftId, personName) {
@@ -1894,7 +1951,7 @@ class GiftTracker {
                 }
             }
         }
-        html += '</div></div><div class="swipe-edit" onclick="window.app.expandGift(' + g.id + '); window.app.editingGift = ' + g.id + '; window.app.render();">Edit</div><div class="swipe-delete" onclick="window.app.deleteGift(' + g.id + ')">Delete</div></div>';
+        html += '</div></div><div class="swipe-edit" onclick="window.app.editGiftStatus(' + g.id + ', \'\', null)">Edit</div><div class="swipe-delete" onclick="window.app.deleteGift(' + g.id + ')">Delete</div></div>';
         return html;
     }
     renderGroupHeader(label, count) {
@@ -2685,31 +2742,26 @@ class GiftTracker {
             const avatarColors = ['#4C6EF5', '#7C5CFC', '#12B886', '#F76707', '#E8590C', '#E64980', '#1098AD'];
             const avatarColor = avatarColors[Math.abs(p.fullName.split('').reduce((h, c) => h + c.charCodeAt(0), 0)) % avatarColors.length];
             const avatarInitial = p.fullName.trim().charAt(0).toUpperCase();
-            html += '<div class="mb-3 swipe-item" data-swipe-item data-person-id="' + p.id + '"><div class="swipe-item-content p-4 rounded-lg border overflow-hidden" style="background-color: var(--color-surface); border-color: var(--color-border);"><div class="flex-1" style="display: flex; gap: 12px; align-items: flex-start;"><div style="width: 42px; height: 42px; border-radius: 50%; background-color: ' + avatarColor + '; display: flex; align-items: center; justify-content: center; color: white; font-weight: 700; font-size: 17px; flex-shrink: 0;">' + avatarInitial + '</div><div style="flex: 1; min-width: 0;"><button onclick="window.app.expandPerson(' + p.id + ')" class="w-full text-left"><h3 class="font-semibold" style="color: var(--color-text);">' + p.fullName + '</h3><p class="text-xs mt-1" style="color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.03em;">' + (p.category === 'family' ? 'Family' : 'Friend') + (p.messageOnly ? ' · Message Only' : '') + (p.fyiOnly ? ' · FYI Only' : '') + (!p.messageOnly && !p.fyiOnly ? ' · Gift-tracked' : '') + (p.includeInChristmas ? ' · Christmas' : '') + '</p><p class="text-sm mt-1" style="color: var(--color-text-muted);">' + nextEvent + ' (in ' + daysUntil + ' days)</p></button></div>';
+            html += '<div class="mb-3 swipe-item" data-swipe-item data-person-id="' + p.id + '"><div class="swipe-item-content p-4 rounded-lg border overflow-hidden" style="background-color: var(--color-surface); border-color: var(--color-border);"><div class="flex-1" style="display: flex; gap: 12px; align-items: flex-start;"><div style="width: 42px; height: 42px; border-radius: 50%; background-color: ' + avatarColor + '; display: flex; align-items: center; justify-content: center; color: white; font-weight: 700; font-size: 17px; flex-shrink: 0;">' + avatarInitial + '</div><div style="flex: 1; min-width: 0;"><button onclick="window.app.expandPerson(' + p.id + ')" class="w-full text-left"><h3 class="font-semibold" style="color: var(--color-text);">' + p.fullName + '</h3><p class="text-xs mt-1" style="color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.03em;">' + (p.category === 'family' ? 'Family' : 'Friend') + (p.messageOnly ? ' · Message Only' : '') + (p.fyiOnly ? ' · FYI Only' : '') + (!p.messageOnly && !p.fyiOnly ? ' · Gift-tracked' : '') + (p.includeInChristmas ? ' · Christmas' : '') + '</p><p class="text-sm mt-1" style="color: var(--color-text-muted);">' + nextEvent + ' (in ' + daysUntil + ' days)</p></button></div></div>';
             if (isExp && !this.groupEditMode) {
                 const isEdit = this.editingPerson === p.id;
-                if (isEdit) {
-                    const currentDob = p.birthYear + '-' + p.birthday.split('-')[1] + '-' + p.birthday.split('-')[0];
-                    html += '<div class="mt-3 pt-3 border-t" style="border-color: var(--color-border);"><input type="text" id="ep_name_' + p.id + '" value="' + p.fullName + '" placeholder="Name" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><label style="display: block; margin-bottom: 8px; color: var(--color-text); font-size: 12px;">Birthday</label><input type="date" id="ep_bday_' + p.id + '" value="' + currentDob + '" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><label style="display: block; margin-bottom: 8px; color: var(--color-text); font-size: 12px;">Category</label><select id="ep_cat_' + p.id + '" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="friend" ' + (p.category === 'friend' ? 'selected' : '') + '>Friend</option><option value="family" ' + (p.category === 'family' ? 'selected' : '') + '>Family</option></select><label style="display: block; margin-bottom: 8px; color: var(--color-text); font-size: 12px;">Birthday Budget (£)</label><input type="number" id="ep_bbudget_' + p.id + '" value="' + (p.birthdayBudget || '') + '" placeholder="Birthday budget" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><label style="display: block; margin-bottom: 8px; color: var(--color-text); font-size: 12px;">Christmas Budget (£)</label><input type="number" id="ep_cbudget_' + p.id + '" value="' + (p.christmasBudget || '') + '" placeholder="Christmas budget" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><input type="text" id="ep_likes_' + p.id + '" value="' + (p.likes || '') + '" placeholder="Likes" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><input type="text" id="ep_dislikes_' + p.id + '" value="' + (p.dislikes || '') + '" placeholder="Dislikes" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><textarea id="ep_notes_' + p.id + '" placeholder="Notes" class="w-full p-2 rounded border mb-2" rows="2" style="background-color: var(--color-surface); border-color: var(--color-border);">' + (p.notes || '') + '</textarea><div class="mb-2"><input type="checkbox" id="ep_msg_' + p.id + '" ' + (p.messageOnly ? 'checked' : '') + '><label for="ep_msg_' + p.id + '" style="color: var(--color-text); margin-left: 8px;"> Birthday Message Only</label></div><div class="mb-2"><input type="checkbox" id="ep_fyi_' + p.id + '" ' + (p.fyiOnly ? 'checked' : '') + '><label for="ep_fyi_' + p.id + '" style="color: var(--color-text); margin-left: 8px;"> FYI Only</label></div><div class="mb-2"><input type="checkbox" id="ep_xmas_' + p.id + '" ' + (p.includeInChristmas ? 'checked' : '') + '><label for="ep_xmas_' + p.id + '" style="color: var(--color-text); margin-left: 8px;"> Include in Christmas</label></div><button onclick="const dateInput = document.getElementById(\'ep_bday_' + p.id + '\').value; const [y, m, d] = dateInput.split(\'-\'); window.app.updatePerson(' + p.id + ', {fullName: document.getElementById(\'ep_name_' + p.id + '\').value, birthday: d + \'-\' + m, birthYear: parseInt(y), likes: document.getElementById(\'ep_likes_' + p.id + '\').value, dislikes: document.getElementById(\'ep_dislikes_' + p.id + '\').value, notes: document.getElementById(\'ep_notes_' + p.id + '\').value, category: document.getElementById(\'ep_cat_' + p.id + '\').value, birthdayBudget: document.getElementById(\'ep_bbudget_' + p.id + '\').value, christmasBudget: document.getElementById(\'ep_cbudget_' + p.id + '\').value, messageOnly: document.getElementById(\'ep_msg_' + p.id + '\').checked, fyiOnly: document.getElementById(\'ep_fyi_' + p.id + '\').checked, includeInChristmas: document.getElementById(\'ep_xmas_' + p.id + '\').checked}); window.app.editingPerson = null; window.app.render();" class="px-4 py-2 rounded text-white mr-2" style="background-color: var(--color-primary); color: var(--color-primary-text);">Save</button><button onclick="window.app.editingPerson = null; window.app.render();" class="px-4 py-2 rounded border" style="background-color: var(--color-secondary); color: var(--color-text);">Cancel</button></div>';
-                } else {
+                {
                     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
                     const [day, month] = p.birthday.split('-');
                     const formattedBday = day + ' ' + months[parseInt(month) - 1] + ' ' + p.birthYear;
-                    const fieldRow = (label, value) => '<div class="p-2 rounded mb-2 border" style="background-color: var(--color-secondary); border-color: var(--color-border);"><p class="text-xs mb-1" style="color: var(--color-text-muted);">' + label + '</p><p style="color: var(--color-text);">' + value + '</p></div>';
-                    html += '<div class="mt-3 pt-3 border-t" style="border-color: var(--color-border);">'
-                        + fieldRow('CATEGORY', p.category ? (p.category.charAt(0).toUpperCase() + p.category.slice(1)) : 'Friend')
-                        + fieldRow('BIRTHDAY', formattedBday)
-                        + (p.birthdayBudget ? fieldRow('BIRTHDAY BUDGET', '£' + p.birthdayBudget) : '')
-                        + (p.christmasBudget ? fieldRow('CHRISTMAS BUDGET', '£' + p.christmasBudget) : '')
-                        + (p.likes ? fieldRow('LIKES', p.likes) : '')
-                        + (p.dislikes ? fieldRow('DISLIKES', p.dislikes) : '')
-                        + (p.notes ? fieldRow('NOTES', p.notes) : '');
-                    html += '<div class="mb-2"><input type="checkbox" id="xmas_' + p.id + '" ' + (p.includeInChristmas ? 'checked' : '') + ' onchange="window.app.updatePerson(' + p.id + ', {includeInChristmas: this.checked})"><label for="xmas_' + p.id + '" style="color: var(--color-text);"> Include in Christmas</label></div>';
+                    const cell = (label, value) => '<div style="padding: 10px 12px; border-radius: 10px; background: var(--color-secondary);"><p style="margin: 0; font-size: 11px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; color: var(--color-text-muted);">' + label + '</p><p style="margin: 3px 0 0 0; font-size: 15px; color: var(--color-text); overflow-wrap: anywhere;">' + value + '</p></div>';
+                    const cells = [cell('Category', p.category ? (p.category.charAt(0).toUpperCase() + p.category.slice(1)) : 'Friend'), cell('Birthday', formattedBday)];
+                    if (p.birthdayBudget) cells.push(cell('Birthday budget', '£' + p.birthdayBudget));
+                    if (p.christmasBudget) cells.push(cell('Christmas budget', '£' + p.christmasBudget));
+                    const wide = (label, value) => '<div style="margin-top: 8px;">' + cell(label, value) + '</div>';
+                    html += '<div style="margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--color-border);"><div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">' + cells.join('') + '</div>'
+                        + (p.likes ? wide('Likes', p.likes) : '') + (p.dislikes ? wide('Dislikes', p.dislikes) : '') + (p.notes ? wide('Notes', p.notes) : '')
+                        + '<label for="xmas_' + p.id + '" style="display: flex; align-items: center; justify-content: space-between; margin-top: 12px; padding: 4px 2px; font-size: 15px; color: var(--color-text); cursor: pointer;">Include in Christmas<span style="position: relative; width: 46px; height: 28px; flex-shrink: 0;"><input type="checkbox" id="xmas_' + p.id + '" class="p-switch" ' + (p.includeInChristmas ? 'checked' : '') + ' onchange="window.app.updatePerson(' + p.id + ', {includeInChristmas: this.checked})"><span class="p-switch-track"></span></span></label>';
                     if (pgifts.length > 0) {
-                        html += '<div class="p-2 rounded border mb-2" style="background-color: var(--color-secondary); border-color: var(--color-border);"><p class="text-xs mb-2" style="color: var(--color-text-muted);">GIFTS (£' + spent.toFixed(2) + ')</p>';
+                        html += '<div style="margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--color-secondary);"><p style="margin: 0 0 6px 0; font-size: 11px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; color: var(--color-text-muted);">Gifts · £' + spent.toFixed(2) + '</p>';
                         pgifts.forEach(g => {
                             const event = this.events.find(e => e.id === g.eventId);
-                            html += '<div style="color: var(--color-text);">• ' + g.giftName + ' £' + g.price.toFixed(2) + ' (' + (event ? event.name : 'No event') + ')</div>';
+                            html += '<div style="display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; font-size: 14px; color: var(--color-text);"><span>' + g.giftName + ' <span style="color: var(--color-text-muted);">· ' + (event ? event.name : 'No event') + '</span></span><span>£' + g.price.toFixed(2) + '</span></div>';
                         });
                         html += '</div>';
                     }
@@ -2725,7 +2777,7 @@ class GiftTracker {
                     }
                 }
             }
-            html += '</div></div><div class="swipe-edit" onclick="window.app.expandPerson(' + p.id + '); window.app.editingPerson = ' + p.id + '; window.app.render();">Edit</div><div class="swipe-delete" onclick="window.app.deletePerson(' + p.id + ')">Delete</div></div>';
+            html += '</div><div class="swipe-edit" onclick="window.app.editPersonSheet(' + p.id + ')">Edit</div><div class="swipe-delete" onclick="window.app.deletePerson(' + p.id + ')">Delete</div></div>';
         });
         return html;
     }
