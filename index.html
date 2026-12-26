@@ -651,28 +651,31 @@ class GiftTracker {
     }
     toggleAddEvent() { this.addingEvent = !this.addingEvent; this.eventType = null; this.render(); if (this.addingEvent) this.scrollToAddForm(); }
     selectEventType(type) { this.eventType = type; this.render(); }
-    addCustomEvent(name, date, budget, person) {
+    addCustomEvent(name, date, budget, person, track) {
+        if (track === undefined) { const tc = document.getElementById('etrack'); track = tc ? tc.checked : false; }
         if (!name || !date) return alert('Event name and date required');
         const parts = date.split('-');
         if (parts.length !== 3) return alert('Date must be DD-MM-YYYY');
         const pid = person ? parseInt(person) : null;
         const pname = pid ? (this.people.find(p => p.id === pid)?.fullName || '') : '';
         const peopleArray = pid ? [{name: pname, budget: parseFloat(budget) || 0}] : [];
-        this.events.push({ id: Math.max(...this.events.map(e => e.id), 0) + 1, type: 'custom', name: name, date: parts[0] + '-' + parts[1] + '-' + parts[2], totalBudget: parseFloat(budget) || 0, notes: '', year: parseInt(parts[2]), people: peopleArray, giftIds: [], giftAssignments: [] });
+        this.events.push({ id: Math.max(...this.events.map(e => e.id), 0) + 1, type: 'custom', name: name, date: parts[0] + '-' + parts[1] + '-' + parts[2], totalBudget: parseFloat(budget) || 0, notes: '', trackReceived: !!track, year: parseInt(parts[2]), people: peopleArray, giftIds: [], giftAssignments: [] });
         this.addingEvent = false; this.eventType = null; this.saveData(); this.render();
     }
     getYearDropdown() { const y = new Date().getFullYear(); let s = '<option value="' + y + '" selected>' + y + ' (Current)</option>'; for (let i = y - 7; i < y; i++) s += '<option value="' + i + '">' + i + '</option>'; for (let i = y + 1; i <= y + 5; i++) s += '<option value="' + i + '">' + i + '</option>'; return s; }
-    addBirthdayEvent(pid, year) {
+    addBirthdayEvent(pid, year, track) {
+        if (track === undefined) { const tc = document.getElementById('etrack'); track = tc ? tc.checked : false; }
         if (!pid || !year) return alert('Select person and year');
         const p = this.people.find(x => x.id === parseInt(pid));
         if (!p) return;
         const age = parseInt(year) - p.birthYear;
         const parts = p.birthday.split('-');
         const personBudget = p.birthdayBudget ? parseFloat(p.birthdayBudget) : 0;
-        this.events.push({ id: Math.max(...this.events.map(e => e.id), 0) + 1, type: 'birthday', name: p.fullName + ': ' + age, date: parts[0] + '-' + parts[1] + '-' + year, totalBudget: personBudget, notes: '', personId: p.id, personName: p.fullName, year: parseInt(year), people: [{name: p.fullName, budget: personBudget}], giftIds: [], giftAssignments: [], messages: p.messageOnly ? [] : undefined });
+        this.events.push({ id: Math.max(...this.events.map(e => e.id), 0) + 1, type: 'birthday', name: p.fullName + ': ' + age, date: parts[0] + '-' + parts[1] + '-' + year, totalBudget: personBudget, notes: '', trackReceived: !!track, personId: p.id, personName: p.fullName, year: parseInt(year), people: [{name: p.fullName, budget: personBudget}], giftIds: [], giftAssignments: [], messages: p.messageOnly ? [] : undefined });
         this.addingEvent = false; this.eventType = null; this.saveData(); this.render();
     }
-    addChristmasEvent(year, budget) {
+    addChristmasEvent(year, budget, track) {
+        if (track === undefined) { const tc = document.getElementById('etrack'); track = tc ? tc.checked : false; }
         if (!year) return alert('Select year');
         year = parseInt(year);
         const christmasDate = new Date(year, 11, 25);
@@ -687,7 +690,7 @@ class GiftTracker {
         if (eventBudget < totalPersonBudgets) {
             alert('Warning: Event budget (£' + eventBudget.toFixed(2) + ') is less than sum of person budgets (£' + totalPersonBudgets.toFixed(2) + '). Event will be created but you are underfunded.');
         }
-        this.events.push({ id: Math.max(...this.events.map(e => e.id), 0) + 1, type: 'christmas', name: 'Christmas ' + year, date: '25-12-' + year, totalBudget: eventBudget, notes: '', year: parseInt(year), people: cp, giftIds: [], giftAssignments: [] });
+        this.events.push({ id: Math.max(...this.events.map(e => e.id), 0) + 1, type: 'christmas', name: 'Christmas ' + year, date: '25-12-' + year, totalBudget: eventBudget, notes: '', trackReceived: !!track, year: parseInt(year), people: cp, giftIds: [], giftAssignments: [] });
         this.addingEvent = false; this.eventType = null; this.saveData(); this.render();
     }
     createAllEventsForYear(year) {
@@ -1104,6 +1107,7 @@ class GiftTracker {
         page.setAttribute('data-new-event', 'true');
         page.style.cssText = 'position: fixed; inset: 0; background: var(--color-bg); z-index: 1600; overflow-y: auto;';
         let type = 'custom';
+        let track = false;
         const fieldsFor = (t) => {
             if (t === 'birthday') return '<label style="' + lab + '">Person</label><select id="neBdayPerson" style="' + inp + '">' + peopleOpts('Select person') + '</select><label style="' + lab + '">Year</label><select id="neBdayYear" style="' + inp + '">' + this.getYearDropdown() + '</select>';
             if (t === 'christmas') return '<label style="' + lab + '">Year</label><select id="neXmasYear" style="' + inp + '">' + this.getYearDropdown() + '</select><label style="' + lab + '">Total budget (£, optional)</label><input type="number" id="neXmasBudget" placeholder="Defaults to the sum of people budgets" style="' + inp + '">';
@@ -1111,21 +1115,22 @@ class GiftTracker {
         };
         const draw = () => {
             const seg = (t, label) => '<button type="button" data-ne-type="' + t + '" style="flex: 1; padding: 9px 4px; border: none; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer; background: ' + (type === t ? 'var(--color-primary)' : 'transparent') + '; color: ' + (type === t ? 'var(--color-primary-text)' : 'var(--color-text-muted)') + ';">' + label + '</button>';
-            page.innerHTML = '<div style="max-width: 480px; margin: 0 auto; padding: calc(12px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)) 16px;"><div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px;"><button type="button" id="neCancel" style="border: none; background: none; font-size: 16px; color: var(--color-text-muted); padding: 8px 0; cursor: pointer;">Cancel</button><h2 style="font-size: 17px; font-weight: 600; color: var(--color-text); margin: 0;">New event</h2><span style="width: 52px;"></span></div><div style="display: flex; gap: 2px; padding: 3px; background: var(--color-secondary); border-radius: 11px;">' + seg('custom', 'Custom') + seg('birthday', 'Birthday') + seg('christmas', 'Christmas') + '</div><div style="background: var(--color-surface); border-radius: 14px; padding: 4px 16px 18px 16px; margin-top: 16px; box-shadow: 0 1px 3px rgba(16,24,40,0.08);">' + fieldsFor(type) + '</div><button type="button" id="neCreate" style="width: 100%; margin-top: 18px; padding: 14px; border: none; border-radius: 12px; background: var(--color-primary); color: var(--color-primary-text); font-size: 16px; font-weight: 600; cursor: pointer;">Create event</button></div>';
-            page.querySelectorAll('[data-ne-type]').forEach(b => { b.onclick = () => { type = b.getAttribute('data-ne-type'); draw(); }; });
+            page.innerHTML = '<div style="max-width: 480px; margin: 0 auto; padding: calc(12px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)) 16px;"><div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px;"><button type="button" id="neCancel" style="border: none; background: none; font-size: 16px; color: var(--color-text-muted); padding: 8px 0; cursor: pointer;">Cancel</button><h2 style="font-size: 17px; font-weight: 600; color: var(--color-text); margin: 0;">New event</h2><span style="width: 52px;"></span></div><div style="display: flex; gap: 2px; padding: 3px; background: var(--color-secondary); border-radius: 11px;">' + seg('custom', 'Custom') + seg('birthday', 'Birthday') + seg('christmas', 'Christmas') + '</div><div style="background: var(--color-surface); border-radius: 14px; padding: 4px 16px 18px 16px; margin-top: 16px; box-shadow: 0 1px 3px rgba(16,24,40,0.08);">' + fieldsFor(type) + '</div><div style="background: var(--color-surface); border-radius: 14px; padding: 0 16px; margin-top: 12px; box-shadow: 0 1px 3px rgba(16,24,40,0.08);">' + this.trackReceivedSwitch('neTrack', track).replace('margin: 4px 0 12px 0;', 'margin: 0;').replace('border-top: 1px solid var(--color-border);', '') + '</div><button type="button" id="neCreate" style="width: 100%; margin-top: 18px; padding: 14px; border: none; border-radius: 12px; background: var(--color-primary); color: var(--color-primary-text); font-size: 16px; font-weight: 600; cursor: pointer;">Create event</button></div>';
+            page.querySelectorAll('[data-ne-type]').forEach(b => { b.onclick = () => { const tk = page.querySelector('#neTrack'); if (tk) track = tk.checked; type = b.getAttribute('data-ne-type'); draw(); }; });
             page.querySelector('#neCancel').onclick = () => page.remove();
             page.querySelector('#neCreate').onclick = () => {
                 const before = this.events.length;
                 const val = id => { const el = page.querySelector('#' + id); return el ? el.value : ''; };
+                const tr = !!(page.querySelector('#neTrack') && page.querySelector('#neTrack').checked);
                 if (type === 'custom') {
                     const name = val('neName').trim(), d = val('neDate');
                     if (!name || !d) { this.showToast('Event name and date are required'); return; }
                     const parts = d.split('-');
-                    this.addCustomEvent(name, parts[2] + '-' + parts[1] + '-' + parts[0], val('neBudget'), val('nePerson'));
+                    this.addCustomEvent(name, parts[2] + '-' + parts[1] + '-' + parts[0], val('neBudget'), val('nePerson'), tr);
                 } else if (type === 'birthday') {
-                    this.addBirthdayEvent(val('neBdayPerson'), val('neBdayYear'));
+                    this.addBirthdayEvent(val('neBdayPerson'), val('neBdayYear'), tr);
                 } else {
-                    this.addChristmasEvent(val('neXmasYear'), val('neXmasBudget'));
+                    this.addChristmasEvent(val('neXmasYear'), val('neXmasBudget'), tr);
                 }
                 if (this.events.length > before) {
                     const newId = Math.max(...this.events.map(e => e.id));
@@ -1705,6 +1710,27 @@ class GiftTracker {
         }
         return names;
     }
+    eventTracksReceived(e) {
+        if (e.trackReceived !== undefined) return !!e.trackReceived;
+        return this.isReceivedGiftsRelevantEvent(e) || this.getReceivedGiftsForEvent(e.id).length > 0;
+    }
+    trackReceivedSwitch(idv, on) {
+        return '<label for="' + idv + '" style="display: flex; align-items: center; justify-content: space-between; margin: 4px 0 12px 0; padding: 10px 0; font-size: 15px; color: var(--color-text); cursor: pointer; border-top: 1px solid var(--color-border);">Track received gifts<span style="position: relative; width: 46px; height: 28px; flex-shrink: 0;"><input type="checkbox" id="' + idv + '" class="p-switch" ' + (on ? 'checked' : '') + '><span class="p-switch-track"></span></span></label>';
+    }
+    isEventSectionOpen(e, key) {
+        const st = (this.eventSections || {})[e.id] || {};
+        return st[key] !== false;
+    }
+    toggleEventSection(eid, key) {
+        this.eventSections = this.eventSections || {};
+        const st = this.eventSections[eid] = this.eventSections[eid] || {};
+        st[key] = st[key] === false;
+        this.render();
+    }
+    renderEventSectionToggle(e, key, label, content, badge) {
+        const open = this.isEventSectionOpen(e, key);
+        return '<div style="margin-top: 14px; border-top: 1px solid var(--color-border);"><button type="button" onclick="window.app.toggleEventSection(' + e.id + ', \'' + key + '\')" aria-expanded="' + open + '" style="display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 12px 0 10px 0; border: none; background: none; cursor: pointer; color: var(--color-text);"><span style="font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;">' + label + (badge ? ' <span style="margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: 11px; background: var(--color-secondary); color: var(--color-text-muted); letter-spacing: 0;">' + badge + '</span>' : '') + '</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--color-text-muted)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="transition: transform 0.2s; transform: rotate(' + (open ? '180' : '0') + 'deg);"><polyline points="6 9 12 15 18 9"></polyline></svg></button>' + (open ? '<div>' + content + '</div>' : '') + '</div>';
+    }
     getReceivedTargetPeople(e) {
         const rel = this.getRelevantPeopleForEvent(e);
         return rel.length ? rel : this.getReceivedGiftsPeopleNames();
@@ -1723,9 +1749,9 @@ class GiftTracker {
         this.saveData();
         this.render();
     }
-    getReceivedGiftsRelevantEvents(personName) {
-        // Any event can have received gifts logged against it, so list them all (events the person is in first)
-        const events = this.getSortedEvents();
+    getReceivedGiftsRelevantEvents(personName, keepId) {
+        // Only events with "Track received gifts" switched on (plus the one already selected)
+        const events = this.getSortedEvents().filter(e => this.eventTracksReceived(e) || (keepId && e.id == keepId));
         if (!personName) return events;
         const mine = events.filter(e => this.getRelevantPeopleForEvent(e).includes(personName));
         return mine.concat(events.filter(e => !mine.includes(e)));
@@ -1941,7 +1967,7 @@ class GiftTracker {
         const inp = 'width: 100%; padding: 12px; border: 1px solid var(--color-border); border-radius: 10px; font-size: 16px; box-sizing: border-box; background: var(--color-surface); color: var(--color-text);';
         const lab = 'display: block; margin: 0 0 6px 0; font-size: 12px; font-weight: 500; color: var(--color-text-muted);';
         const f = (label, h) => '<div style="margin-bottom: 14px;"><label style="' + lab + '">' + label + '</label>' + h + '</div>';
-        const evOpts = '<option value="">None</option>' + this.getReceivedGiftsRelevantEvents(g.receivedByPersonName).map(e => '<option value="' + e.id + '"' + (g.eventId === e.id ? ' selected' : '') + '>' + e.name + '</option>').join('');
+        const evOpts = '<option value="">None</option>' + this.getReceivedGiftsRelevantEvents(g.receivedByPersonName, g.eventId).map(e => '<option value="' + e.id + '"' + (g.eventId === e.id ? ' selected' : '') + '>' + e.name + '</option>').join('');
         const body = f('Gift name', '<input type="text" id="erg_name" value="' + esc(g.giftName) + '" style="' + inp + '">')
             + f('From', '<select id="erg_from" onchange="document.getElementById(\'erg_fromtext\').style.display = this.value === \'__new__\' ? \'block\' : \'none\';" style="' + inp + '">' + this.renderGiverSelectOptions(g.giverType + ':' + g.giverId) + '</select><input type="text" id="erg_fromtext" placeholder="Their name" style="' + inp + ' display: none; margin-top: 8px;">')
             + '<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">' + f('Event', '<select id="erg_event" style="' + inp + '">' + evOpts + '</select>') + f('Value (£)', '<input type="number" inputmode="decimal" id="erg_price" value="' + esc(g.price || '') + '" placeholder="0" style="' + inp + '">') + '</div>'
@@ -2014,7 +2040,7 @@ class GiftTracker {
             html += '<p style="color: var(--color-text-muted); font-size: 12px; margin-bottom: 8px;">Select who Received Gifts tracking applies to in Settings.</p>';
         }
         if (state.receivedBy) {
-            const eventsForPerson = this.getReceivedGiftsRelevantEvents(state.receivedBy);
+            const eventsForPerson = this.getReceivedGiftsRelevantEvents(state.receivedBy, state.event);
             html += '<select id="rgevent" onchange="window.app.receivedGiftFormState.event = this.value" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="">Select Event (optional)</option>' + eventsForPerson.map(e => '<option value="' + e.id + '"' + (state.event == e.id ? ' selected' : '') + '>' + e.name + '</option>').join('') + '</select>';
         } else {
             html += '<select id="rgevent" style="display: none;"></select>';
@@ -2138,7 +2164,7 @@ class GiftTracker {
                     + '<input type="text" id="erg_name_' + g.id + '" value="' + g.giftName + '" placeholder="Gift name" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);">'
                     + '<label style="display: block; margin-bottom: 6px; color: var(--color-text); font-size: 12px;">From</label><select id="erg_from_' + g.id + '" onchange="document.getElementById(\'erg_fromtext_' + g.id + '\').style.display = this.value === \'__new__\' ? \'block\' : \'none\';" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);">' + this.renderGiverSelectOptions(currentValue) + '</select>'
                     + '<input type="text" id="erg_fromtext_' + g.id + '" value="" placeholder="Their name (only if you picked + Add new giver above)" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); display: none;">'
-                    + '<select id="erg_event_' + g.id + '" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="">Select Event (optional)</option>' + this.getReceivedGiftsRelevantEvents(g.receivedByPersonName).map(e => '<option value="' + e.id + '"' + (g.eventId === e.id ? ' selected' : '') + '>' + e.name + '</option>').join('') + '</select>'
+                    + '<select id="erg_event_' + g.id + '" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="">Select Event (optional)</option>' + this.getReceivedGiftsRelevantEvents(g.receivedByPersonName, g.eventId).map(e => '<option value="' + e.id + '"' + (g.eventId === e.id ? ' selected' : '') + '>' + e.name + '</option>').join('') + '</select>'
                     + (relevantPeopleForEdit.length > 1 ? '<label style="display: block; margin-bottom: 6px; color: var(--color-text); font-size: 12px;">Received by</label><select id="erg_receivedby_' + g.id + '" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="">-- Select --</option>' + relevantPeopleForEdit.map(n => '<option value="' + n + '"' + (g.receivedByPersonName === n ? ' selected' : '') + '>' + n + '</option>').join('') + '</select>' : '')
                     + '<input type="number" id="erg_price_' + g.id + '" value="' + g.price + '" placeholder="Value" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);">'
                     + '<textarea id="erg_notes_' + g.id + '" placeholder="Notes" class="w-full p-2 rounded border mb-2" rows="2" style="background-color: var(--color-surface); border-color: var(--color-border);">' + g.notes + '</textarea>'
@@ -2980,11 +3006,11 @@ class GiftTracker {
             if (!this.eventType) {
                 html += '<div class="mb-4 p-4 rounded-lg border" style="background-color: var(--color-surface); border-color: var(--color-border);"><button onclick="window.app.selectEventType(\'birthday\')" class="w-full py-2 rounded mb-2 text-white" style="background-color: var(--color-primary); color: var(--color-primary-text);">Birthday</button><button onclick="window.app.selectEventType(\'christmas\')" class="w-full py-2 rounded mb-2 text-white" style="background-color: var(--color-accent);">Christmas</button><button onclick="window.app.selectEventType(\'custom\')" class="w-full py-2 rounded mb-2 text-white" style="background-color: var(--color-primary);">Custom Event</button><button onclick="window.app.toggleAddEvent()" class="w-full py-2 rounded" style="background-color: var(--color-secondary); color: var(--color-text);">Cancel</button></div>';
             } else if (this.eventType === 'birthday') {
-                html += '<div class="mb-4 p-4 rounded-lg border" style="background-color: var(--color-surface); border-color: var(--color-border);"><select id="eperson" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option>Select Person</option>' + this.getSortedPeople().map(p => '<option value="' + p.id + '">' + p.fullName + '</option>').join('') + '</select><select id="eyear" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option>Select Year</option>' + this.getYearDropdown() + '</select><button onclick="window.app.addBirthdayEvent(document.getElementById(&#39;eperson&#39;).value, document.getElementById(&#39;eyear&#39;).value)" class="px-4 py-2 rounded text-white mr-2" style="background-color: var(--color-primary); color: var(--color-primary-text);">Add</button><button onclick="window.app.toggleAddEvent()" class="px-4 py-2 rounded" style="background-color: var(--color-secondary); color: var(--color-text);">Cancel</button></div>';
+                html += '<div class="mb-4 p-4 rounded-lg border" style="background-color: var(--color-surface); border-color: var(--color-border);"><select id="eperson" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option>Select Person</option>' + this.getSortedPeople().map(p => '<option value="' + p.id + '">' + p.fullName + '</option>').join('') + '</select><select id="eyear" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option>Select Year</option>' + this.getYearDropdown() + '</select>' + this.trackReceivedSwitch('etrack', false) + '<button onclick="window.app.addBirthdayEvent(document.getElementById(&#39;eperson&#39;).value, document.getElementById(&#39;eyear&#39;).value)" class="px-4 py-2 rounded text-white mr-2" style="background-color: var(--color-primary); color: var(--color-primary-text);">Add</button><button onclick="window.app.toggleAddEvent()" class="px-4 py-2 rounded" style="background-color: var(--color-secondary); color: var(--color-text);">Cancel</button></div>';
             } else if (this.eventType === 'christmas') {
-                html += '<div class="mb-4 p-4 rounded-lg border" style="background-color: var(--color-surface); border-color: var(--color-border);"><select id="cyear" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option>Select Year</option>' + this.getYearDropdown() + '</select><input type="number" id="cbudget" placeholder="Budget" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><button onclick="window.app.addChristmasEvent(document.getElementById(&#39;cyear&#39;).value, document.getElementById(&#39;cbudget&#39;).value)" class="px-4 py-2 rounded text-white mr-2" style="background-color: var(--color-accent);">Add</button><button onclick="window.app.toggleAddEvent()" class="px-4 py-2 rounded" style="background-color: var(--color-secondary); color: var(--color-text);">Cancel</button></div>';
+                html += '<div class="mb-4 p-4 rounded-lg border" style="background-color: var(--color-surface); border-color: var(--color-border);"><select id="cyear" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option>Select Year</option>' + this.getYearDropdown() + '</select><input type="number" id="cbudget" placeholder="Budget" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);">' + this.trackReceivedSwitch('etrack', false) + '<button onclick="window.app.addChristmasEvent(document.getElementById(&#39;cyear&#39;).value, document.getElementById(&#39;cbudget&#39;).value)" class="px-4 py-2 rounded text-white mr-2" style="background-color: var(--color-accent);">Add</button><button onclick="window.app.toggleAddEvent()" class="px-4 py-2 rounded" style="background-color: var(--color-secondary); color: var(--color-text);">Cancel</button></div>';
             } else if (this.eventType === 'custom') {
-                html += '<div class="mb-4 p-4 rounded-lg border" style="background-color: var(--color-surface); border-color: var(--color-border);"><h3 class="font-semibold mb-3" style="color: var(--color-text);">Create Custom Event</h3><input type="text" id="cename" placeholder="Event name (e.g. Father\'s Day)" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><label style="display: block; margin-bottom: 8px; color: var(--color-text); font-size: 12px;">Date</label><input type="date" id="cedate" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><input type="number" id="cebudget" placeholder="Budget (optional)" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><select id="ceperson" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="">Select Person (optional)</option>' + this.getSortedPeople().map(p => '<option value="' + p.id + '">' + p.fullName + '</option>').join('') + '</select><button onclick="const dateInput = document.getElementById(\'cedate\').value; if(!dateInput) { alert(\'Please select a date\'); return; } const [y, m, d] = dateInput.split(\'-\'); window.app.addCustomEvent(document.getElementById(\'cename\').value, d + \'-\' + m + \'-\' + y, document.getElementById(\'cebudget\').value, document.getElementById(\'ceperson\').value);" class="px-4 py-2 rounded text-white mr-2" style="background-color: var(--color-primary); color: var(--color-primary-text);">Add Event</button><button onclick="window.app.toggleAddEvent()" class="px-4 py-2 rounded" style="background-color: var(--color-secondary); color: var(--color-text);">Cancel</button></div>';
+                html += '<div class="mb-4 p-4 rounded-lg border" style="background-color: var(--color-surface); border-color: var(--color-border);"><h3 class="font-semibold mb-3" style="color: var(--color-text);">Create Custom Event</h3><input type="text" id="cename" placeholder="Event name (e.g. Father\'s Day)" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><label style="display: block; margin-bottom: 8px; color: var(--color-text); font-size: 12px;">Date</label><input type="date" id="cedate" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><input type="number" id="cebudget" placeholder="Budget (optional)" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><select id="ceperson" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);"><option value="">Select Person (optional)</option>' + this.getSortedPeople().map(p => '<option value="' + p.id + '">' + p.fullName + '</option>').join('') + '</select>' + this.trackReceivedSwitch('etrack', false) + '<button onclick="const dateInput = document.getElementById(\'cedate\').value; if(!dateInput) { alert(\'Please select a date\'); return; } const [y, m, d] = dateInput.split(\'-\'); window.app.addCustomEvent(document.getElementById(\'cename\').value, d + \'-\' + m + \'-\' + y, document.getElementById(\'cebudget\').value, document.getElementById(\'ceperson\').value);" class="px-4 py-2 rounded text-white mr-2" style="background-color: var(--color-primary); color: var(--color-primary-text);">Add Event</button><button onclick="window.app.toggleAddEvent()" class="px-4 py-2 rounded" style="background-color: var(--color-secondary); color: var(--color-text);">Cancel</button></div>';
             }
         }
         let events = this.getSortedEvents().filter(e => this.showEventType === 'upcoming' ? this.isEventUpcoming(e) : !this.isEventUpcoming(e));
@@ -3078,6 +3104,7 @@ class GiftTracker {
                         }
                         
                         // Show people list with gift status
+                        const _g0 = html.length;
                         if (eventPeople.length === 0) {
                             html += '<p style="color: var(--color-text-muted); font-size: 12px; margin-top: 12px;">No people eligible for this event yet (birthdays must occur before the event date)</p>';
                         } else {
@@ -3135,6 +3162,7 @@ class GiftTracker {
                             });
                             html += '</div>';
                         }
+                        { const gb = html.slice(_g0); html = html.slice(0, _g0); html += this.renderEventSectionToggle(e, 'given', 'Gifts to give', gb, eventPeople.length ? String(eventPeople.length) : ''); }
                     }
                     if (isMessageOnly) {
                         html += '<div class="flex items-center p-2 rounded mb-2" style="background-color: var(--color-secondary);"><input type="checkbox" id="msg_check_' + e.id + '" ' + (e.messaged ? 'checked' : '') + ' onchange="window.app.updateEvent(' + e.id + ', {messaged: this.checked})" style="cursor: pointer;"><label for="msg_check_' + e.id + '" style="color: var(--color-text); margin-left: 8px; cursor: pointer;"> Messaged</label></div>';
@@ -3142,9 +3170,10 @@ class GiftTracker {
 
                     // Received Gifts section - only relevant for events involving "Me" or "Adam".
                     // Split into per-person subsections when both are present on the same event.
-                    if (this.getReceivedTargetPeople(e).length > 0) {
+                    if (this.eventTracksReceived(e) && this.getReceivedTargetPeople(e).length > 0) {
                         const relevantPeople = this.getReceivedTargetPeople(e);
-                        html += '<div style="margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--color-border);"><p style="color: var(--color-text); font-size: 12px; font-weight: 600; text-transform: uppercase; margin: 0 0 8px 0;">Received Gifts</p>';
+                        const _r0 = html.length;
+                        html += '<div>';
                         if (relevantPeople.length > 1) {
                             relevantPeople.forEach((personName, personIdx) => {
                                 const giftsForPerson = this.getReceivedGiftsForEvent(e.id).filter(g => g.receivedByPersonName === personName);
@@ -3184,6 +3213,7 @@ class GiftTracker {
                             }
                         }
                         html += '</div>';
+                        { const rb = html.slice(_r0); html = html.slice(0, _r0); const rc = this.getReceivedGiftsForEvent(e.id).length; html += this.renderEventSectionToggle(e, 'received', 'Received gifts', rb, rc ? String(rc) : ''); }
                     }
                     
                     // Show edit button or edit form
@@ -3192,7 +3222,7 @@ class GiftTracker {
                         html += '<button onclick="window.app.toggleEditEvent(' + e.id + ')" class="w-full py-2 rounded mt-3" style="background-color: var(--color-secondary); color: var(--color-text);">Edit Event</button>';
                     } else {
                         const giftablePeople = this.getGiftablePeople();
-                        html += '<div class="mt-3 pt-3 border-t" style="border-color: var(--color-border);"><input type="text" id="ee_name_' + e.id + '" value="' + e.name + '" placeholder="Event name" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><input type="date" id="ee_date_' + e.id + '" value="' + (e.date.split('-').reverse().join('-')) + '" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);">' + (isGivingHiddenBirthday ? '' : '<label style="display: block; margin-bottom: 8px; color: var(--color-text); font-size: 12px;">Event Total Budget (£)</label><input type="number" id="ee_budget_' + e.id + '" value="' + (e.totalBudget || 0) + '" placeholder="Total budget" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);">') + '<textarea id="ee_notes_' + e.id + '" placeholder="Notes" class="w-full p-2 rounded border mb-2" rows="2" style="background-color: var(--color-surface); border-color: var(--color-border);">' + (e.notes || '') + '</textarea>' + (isGivingHiddenBirthday ? '' : '<div style="margin-bottom: 12px; padding-top: 12px; border-top: 1px solid var(--color-border);"><p style="color: var(--color-text); font-size: 12px; font-weight: 500; margin: 0 0 8px 0;">Add People</p><div style="display: flex; gap: 6px;"><select id="ee_addperson_' + e.id + '" class="flex-1 p-2 rounded border" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text); font-size: 12px;"><option value="">Select person...</option>' + giftablePeople.map(p => '<option value="' + p.fullName + '">' + p.fullName + '</option>').join('') + '</select><button onclick="const sel = document.getElementById(\'ee_addperson_' + e.id + '\'); if(sel.value) { window.app.addPersonToEvent(' + e.id + ', sel.value); sel.value = \'\'; }" class="px-3 py-2 rounded text-sm" style="background-color: var(--color-accent); color: white; font-size: 12px; white-space: nowrap;">+ Add</button></div></div>') + '<button onclick="const dateInput = document.getElementById(\'ee_date_' + e.id + '\').value; const [y, m, d] = dateInput.split(\'-\'); const budgetEl = document.getElementById(\'ee_budget_' + e.id + '\'); const newBudget = budgetEl ? (parseFloat(budgetEl.value) || 0) : (window.app.events.find(ev => ev.id === ' + e.id + ').totalBudget || 0); const totalPersonBudgets = (window.app.events.find(ev => ev.id === ' + e.id + ').people || []).reduce((s, p) => s + (p.budget || 0), 0); if(newBudget < totalPersonBudgets) { alert(\'Warning: Event budget (£\' + newBudget.toFixed(2) + \') is less than sum of person budgets (£\' + totalPersonBudgets.toFixed(2) + \'). You are underfunded.\'); } window.app.updateEvent(' + e.id + ', {name: document.getElementById(\'ee_name_' + e.id + '\').value, date: d + \'-\' + m + \'-\' + y, totalBudget: newBudget, notes: document.getElementById(\'ee_notes_' + e.id + '\').value}); window.app.editingEvent = null;" class="px-4 py-2 rounded text-white mr-2" style="background-color: var(--color-primary); color: var(--color-primary-text);">Save</button><button onclick="window.app.toggleEditEvent(' + e.id + ')" class="px-4 py-2 rounded border" style="background-color: var(--color-secondary); color: var(--color-text);">Cancel</button></div>';
+                        html += '<div class="mt-3 pt-3 border-t" style="border-color: var(--color-border);"><input type="text" id="ee_name_' + e.id + '" value="' + e.name + '" placeholder="Event name" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);"><input type="date" id="ee_date_' + e.id + '" value="' + (e.date.split('-').reverse().join('-')) + '" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text);">' + (isGivingHiddenBirthday ? '' : '<label style="display: block; margin-bottom: 8px; color: var(--color-text); font-size: 12px;">Event Total Budget (£)</label><input type="number" id="ee_budget_' + e.id + '" value="' + (e.totalBudget || 0) + '" placeholder="Total budget" class="w-full p-2 rounded border mb-2" style="background-color: var(--color-surface); border-color: var(--color-border);">') + '<textarea id="ee_notes_' + e.id + '" placeholder="Notes" class="w-full p-2 rounded border mb-2" rows="2" style="background-color: var(--color-surface); border-color: var(--color-border);">' + (e.notes || '') + '</textarea>' + this.trackReceivedSwitch('ee_track_' + e.id, this.eventTracksReceived(e)) + (isGivingHiddenBirthday ? '' : '<div style="margin-bottom: 12px; padding-top: 12px; border-top: 1px solid var(--color-border);"><p style="color: var(--color-text); font-size: 12px; font-weight: 500; margin: 0 0 8px 0;">Add People</p><div style="display: flex; gap: 6px;"><select id="ee_addperson_' + e.id + '" class="flex-1 p-2 rounded border" style="background-color: var(--color-surface); border-color: var(--color-border); color: var(--color-text); font-size: 12px;"><option value="">Select person...</option>' + giftablePeople.map(p => '<option value="' + p.fullName + '">' + p.fullName + '</option>').join('') + '</select><button onclick="const sel = document.getElementById(\'ee_addperson_' + e.id + '\'); if(sel.value) { window.app.addPersonToEvent(' + e.id + ', sel.value); sel.value = \'\'; }" class="px-3 py-2 rounded text-sm" style="background-color: var(--color-accent); color: white; font-size: 12px; white-space: nowrap;">+ Add</button></div></div>') + '<button onclick="const dateInput = document.getElementById(\'ee_date_' + e.id + '\').value; const [y, m, d] = dateInput.split(\'-\'); const budgetEl = document.getElementById(\'ee_budget_' + e.id + '\'); const newBudget = budgetEl ? (parseFloat(budgetEl.value) || 0) : (window.app.events.find(ev => ev.id === ' + e.id + ').totalBudget || 0); const totalPersonBudgets = (window.app.events.find(ev => ev.id === ' + e.id + ').people || []).reduce((s, p) => s + (p.budget || 0), 0); if(newBudget < totalPersonBudgets) { alert(\'Warning: Event budget (£\' + newBudget.toFixed(2) + \') is less than sum of person budgets (£\' + totalPersonBudgets.toFixed(2) + \'). You are underfunded.\'); } window.app.updateEvent(' + e.id + ', {name: document.getElementById(\'ee_name_' + e.id + '\').value, date: d + \'-\' + m + \'-\' + y, totalBudget: newBudget, notes: document.getElementById(\'ee_notes_' + e.id + '\').value, trackReceived: document.getElementById(\'ee_track_' + e.id + '\').checked}); window.app.editingEvent = null;" class="px-4 py-2 rounded text-white mr-2" style="background-color: var(--color-primary); color: var(--color-primary-text);">Save</button><button onclick="window.app.toggleEditEvent(' + e.id + ')" class="px-4 py-2 rounded border" style="background-color: var(--color-secondary); color: var(--color-text);">Cancel</button></div>';
                     }
                     
                     html += '</div>';
